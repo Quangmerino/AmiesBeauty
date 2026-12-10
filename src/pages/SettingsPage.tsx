@@ -51,7 +51,6 @@ export function SettingsPage() {
   const [slotsText, setSlotsText] = useState(settings.defaultTimeSlots.join(', '));
   const [defaultCap, setDefaultCap] = useState(settings.defaultSlotCapacity);
   const [holdPending, setHoldPending] = useState(settings.holdSlotOnPending);
-  const [adminPin, setAdminPin] = useState(settings.adminPinHash || '1234');
 
   const [newSrvName, setNewSrvName] = useState('');
   const [newSrvCat, setNewSrvCat] = useState<ServiceCategory>('skincare');
@@ -94,7 +93,6 @@ export function SettingsPage() {
         parsedSlots.length > 0 ? parsedSlots : settings.defaultTimeSlots,
       defaultSlotCapacity: Math.max(1, defaultCap),
       holdSlotOnPending: holdPending,
-      adminPinHash: adminPin.trim() || '1234',
     });
     showToast('Đã lưu cài đặt Spa');
   };
@@ -222,27 +220,15 @@ export function SettingsPage() {
             </h2>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-semibold text-spa-muted mb-1">
-                Tên Spa
-              </label>
-              <input
-                value={spaName}
-                onChange={(e) => setSpaName(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-spa-border text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-spa-muted mb-1">
-                PIN Quản trị
-              </label>
-              <input
-                value={adminPin}
-                onChange={(e) => setAdminPin(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-spa-border text-xs"
-              />
-            </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-spa-muted mb-1">
+              Tên Spa
+            </label>
+            <input
+              value={spaName}
+              onChange={(e) => setSpaName(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-spa-border text-xs"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -460,6 +446,24 @@ export function SettingsPage() {
           />
         </div>
       </Card>
+
+      <button
+        type="button"
+        onClick={async () => {
+          if ('serviceWorker' in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map((r) => r.unregister()));
+          }
+          if ('caches' in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((k) => caches.delete(k)));
+          }
+          window.location.reload();
+        }}
+        className="w-full py-2.5 rounded-2xl border border-spa-border bg-spa-cream text-spa-plum text-xs font-semibold"
+      >
+        Cập nhật phiên bản mới (Xóa cache cũ)
+      </button>
 
       <button
         type="button"

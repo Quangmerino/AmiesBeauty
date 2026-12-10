@@ -56,9 +56,7 @@ interface AppContextValue {
   repoMode: 'local' | 'cloud';
   isAuthenticated: boolean;
   userEmail?: string;
-  loginWithPin: (pin: string, remember?: boolean) => boolean;
   loginWithEmail: (email: string, password: string, remember?: boolean) => Promise<void>;
-  skipDemoLogin: () => void;
   logout: () => Promise<void>;
 
   settings: AppSettings;
@@ -98,11 +96,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const repo = useMemo(() => getRepository(), []);
   const [ready, setReady] = useState(false);
   const [userEmail, setUserEmail] = useState<string | undefined>(undefined);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() =>
-    repo.mode === 'local'
-      ? localStorage.getItem(AUTH_KEY) === '1' || sessionStorage.getItem(AUTH_KEY) === '1'
-      : false
-  );
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [services, setServices] = useState<ServiceTemplate[]>([]);
@@ -182,23 +176,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [repo, refreshAll]);
 
-  const loginWithPin = useCallback(
-    (pin: string, remember = true) => {
-      const expected = settings.adminPinHash || '1234';
-      if (pin.trim() === expected) {
-        if (remember) {
-          localStorage.setItem(AUTH_KEY, '1');
-        } else {
-          sessionStorage.setItem(AUTH_KEY, '1');
-        }
-        setIsAuthenticated(true);
-        return true;
-      }
-      return false;
-    },
-    [settings.adminPinHash]
-  );
-
   const loginWithEmail = useCallback(
     async (email: string, password: string, remember = true) => {
       const { auth } = getFirebaseServices();
@@ -214,11 +191,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     []
   );
-
-  const skipDemoLogin = useCallback(() => {
-    localStorage.setItem(AUTH_KEY, '1');
-    setIsAuthenticated(true);
-  }, []);
 
   const logout = useCallback(async () => {
     localStorage.removeItem(AUTH_KEY);
@@ -449,9 +421,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         repoMode: repo.mode,
         isAuthenticated,
         userEmail,
-        loginWithPin,
         loginWithEmail,
-        skipDemoLogin,
         logout,
         settings,
         services,
