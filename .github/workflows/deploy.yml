@@ -30,43 +30,25 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Prepare Firebase env from secrets
+      - name: Verify Firebase secrets
         env:
-          AMIES_SECRET: ${{ secrets.AMIES }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          if [ -z "$VITE_FIREBASE_API_KEY" ] || [ -z "$VITE_FIREBASE_PROJECT_ID" ]; then
+            echo "::error::Missing VITE_FIREBASE_API_KEY or VITE_FIREBASE_PROJECT_ID!"
+            exit 1
+          fi
+          echo "Firebase config verified for project: $VITE_FIREBASE_PROJECT_ID"
+
+      - name: Build production bundle
+        env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
           VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
-        run: |
-          node -e '
-            const fs = require("fs");
-            const raw = process.env.AMIES_SECRET || "";
-            const map = {
-              apiKey: "VITE_FIREBASE_API_KEY",
-              authDomain: "VITE_FIREBASE_AUTH_DOMAIN",
-              projectId: "VITE_FIREBASE_PROJECT_ID",
-              storageBucket: "VITE_FIREBASE_STORAGE_BUCKET",
-              messagingSenderId: "VITE_FIREBASE_MESSAGING_SENDER_ID",
-              appId: "VITE_FIREBASE_APP_ID"
-            };
-            const out = {};
-            for (const envKey of Object.values(map)) {
-              if (process.env[envKey]) out[envKey] = process.env[envKey];
-            }
-            for (const line of raw.split(/\r?\n/)) {
-              const eq = line.match(/^\s*(VITE_FIREBASE_[A-Z0-9_]+)\s*=\s*["\x27]?([^"\x27\s]+)["\x27]?/);
-              if (eq) out[eq[1]] = eq[2];
-              const js = line.match(/^\s*(apiKey|authDomain|projectId|storageBucket|messagingSenderId|appId)\s*:\s*["\x27]([^"\x27]+)["\x27]/);
-              if (js && map[js[1]]) out[map[js[1]]] = js[2];
-            }
-            const content = Object.entries(out).map(([k, v]) => `${k}=${v}`).join("\n");
-            if (content) fs.writeFileSync(".env.production", content + "\n");
-            console.log("Configured Firebase keys:", Object.keys(out).join(", ") || "NONE");
-          '
-
-      - name: Build production bundle
         run: npm run build
 
       - name: Upload artifact
