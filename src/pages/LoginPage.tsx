@@ -15,8 +15,11 @@ export function LoginPage() {
   } = useApp();
 
   const [pin, setPin] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(
+    () => localStorage.getItem('amies_last_email') || ''
+  );
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -37,7 +40,7 @@ export function LoginPage() {
 
   const handlePinSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!loginWithPin(pin)) {
+    if (!loginWithPin(pin, rememberMe)) {
       setError('Mã PIN chưa đúng. (Mặc định Local Demo: 1234)');
     }
   };
@@ -47,7 +50,7 @@ export function LoginPage() {
     setLoading(true);
     setError('');
     try {
-      await loginWithEmail(email, password);
+      await loginWithEmail(email, password, rememberMe);
     } catch {
       setError('Email hoặc mật khẩu không đúng.');
     } finally {
@@ -71,15 +74,22 @@ export function LoginPage() {
         </div>
 
         {repoMode === 'cloud' ? (
-          <form onSubmit={handleEmailSubmit} className="space-y-4">
+          <form onSubmit={handleEmailSubmit} method="post" className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-spa-plum mb-1.5">
+              <label
+                htmlFor="login-email"
+                className="block text-xs font-semibold text-spa-plum mb-1.5"
+              >
                 Email quản trị
               </label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-spa-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
+                  id="login-email"
+                  name="email"
                   type="email"
+                  inputMode="email"
+                  autoComplete="username"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -90,13 +100,19 @@ export function LoginPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-spa-plum mb-1.5">
+              <label
+                htmlFor="login-password"
+                className="block text-xs font-semibold text-spa-plum mb-1.5"
+              >
                 Mật khẩu
               </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-spa-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
+                  id="login-password"
+                  name="password"
                   type="password"
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -107,6 +123,16 @@ export function LoginPage() {
               {error && <p className="text-xs text-red-600 mt-1.5">{error}</p>}
             </div>
 
+            <label className="flex items-center gap-2 text-xs text-spa-plum cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="w-4 h-4 accent-spa-rose rounded"
+              />
+              <span>Ghi nhớ đăng nhập (tự động vào app lần sau)</span>
+            </label>
+
             <button
               type="submit"
               disabled={loading}
@@ -115,19 +141,29 @@ export function LoginPage() {
               <span>{loading ? 'Đang đăng nhập...' : 'Đăng nhập'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
+
+            <p className="text-[11px] text-center text-spa-muted leading-relaxed">
+              Mẹo: Khi đăng nhập trên iPhone/Android, chọn <strong>Lưu mật khẩu</strong> để tự động điền bằng Face ID / Vân tay.
+            </p>
           </form>
         ) : (
           <>
             <form onSubmit={handlePinSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-spa-plum mb-1.5">
+                <label
+                  htmlFor="login-pin"
+                  className="block text-xs font-semibold text-spa-plum mb-1.5"
+                >
                   Mã PIN Quản lý
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-spa-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
+                    id="login-pin"
+                    name="pin"
                     type="password"
                     inputMode="numeric"
+                    autoComplete="current-password"
                     value={pin}
                     onChange={(e) => {
                       setPin(e.target.value);
@@ -139,6 +175,16 @@ export function LoginPage() {
                 </div>
                 {error && <p className="text-xs text-red-600 mt-1.5">{error}</p>}
               </div>
+
+              <label className="flex items-center gap-2 text-xs text-spa-plum cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="w-4 h-4 accent-spa-rose rounded"
+                />
+                <span>Ghi nhớ đăng nhập</span>
+              </label>
 
               <button
                 type="submit"

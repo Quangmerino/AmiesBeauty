@@ -8,7 +8,10 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  browserLocalPersistence,
+  browserSessionPersistence,
   onAuthStateChanged,
+  setPersistence,
   signInWithEmailAndPassword,
   signOut,
 } from 'firebase/auth';
@@ -53,8 +56,8 @@ interface AppContextValue {
   repoMode: 'local' | 'cloud';
   isAuthenticated: boolean;
   userEmail?: string;
-  loginWithPin: (pin: string) => boolean;
-  loginWithEmail: (email: string, password: string) => Promise<void>;
+  loginWithPin: (pin: string, remember?: boolean) => boolean;
+  loginWithEmail: (email: string, password: string, remember?: boolean) => Promise<void>;
   skipDemoLogin: () => void;
   logout: () => Promise<void>;
 
@@ -96,7 +99,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [userEmail, setUserEmail] = useState<string | undefined>(undefined);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() =>
-    repo.mode === 'local' ? sessionStorage.getItem(AUTH_KEY) === '1' : false
+    repo.mode === 'local'
+      ? localStorage.getItem(AUTH_KEY) === '1' || sessionStorage.getItem(AUTH_KEY) === '1'
+      : false
   );
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -178,10 +183,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [repo, refreshAll]);
 
   const loginWithPin = useCallback(
-    (pin: string) => {
+    (pin: string, remember = true) => {
       const expected = settings.adminPinHash || '1234';
       if (pin.trim() === expected) {
-        sessionStorage.setItem(AUTH_KEY, '1');
+        if (remember) {
+          localStorage.setItem(AUTH_KEY, '1');
+        } else {
+          sessionStorage.setItem(AUTH_KEY, '1');
+        }
         setIsAuthenticated(true);
         return true;
       }
@@ -190,22 +199,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [settings.adminPinHash]
   );
 
-  const loginWithEmail = useCallback(async (email: string, password: string) => {
-    const { auth } = getFirebaseServices();
-    await signInWithEmailAndPassword(auth, email.trim(), password);
-  }, []);
+  const loginWithEmail = useCallback(
+    async (email: string, password: string, remember = true) => {
+      const { auth } = getFirebaseServices();
+      await setPersistence(
+        auth,
+        remember ? browserLocalPersistence : browserSessionPersistence
+      );
+      const cleanEmail = email.trim();
+      await signInWithEmailAndPassword(auth, cleanEmail, password);
+      if (remember) {
+        localStorage.setItem('amies_last_email', cleanEmail);
+      }
+    },
+    []
+  );
 
   const skipDemoLogin = useCallback(() => {
-    sessionStorage.setItem(AUTH_KEY, '1');
+    localStorage.setItem(AUTH_KEY, '1');
     setIsAuthenticated(true);
   }, []);
 
   const logout = useCallback(async () => {
+    localStorage.removeItem(AUTH_KEY);
+    sessionStorage.removeItem(AUTH_KEY);
     if (repo.mode === 'cloud') {
       const { auth } = getFirebaseServices();
       await signOut(auth);
     } else {
-      sessionStorage.removeItem(AUTH_KEY);
       setIsAuthenticated(false);
     }
   }, [repo.mode]);
