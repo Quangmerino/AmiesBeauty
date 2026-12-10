@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate } from 'react-router-dom';
-import { Sparkles, Lock, ArrowRight, CalendarPlus } from 'lucide-react';
+import { Navigate } from 'react-router-dom';
+import { Sparkles, Lock, ArrowRight } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 
 export function LoginPage() {
@@ -28,7 +28,7 @@ export function LoginPage() {
           </div>
           <h1 className="text-xl font-bold text-spa-plum">{settings.spaName}</h1>
           <p className="text-xs text-spa-muted">
-            Cổng quản trị Khách hàng, Liệu trình & Đặt lịch
+            Hệ thống quản trị Khách hàng, Hồ sơ da & Liệu trình
           </p>
         </div>
 
@@ -72,17 +72,6 @@ export function LoginPage() {
             Vào nhanh chế độ Local Demo (không cần PIN)
           </button>
         )}
-
-        <div className="pt-4 border-t border-spa-border text-center">
-          <p className="text-xs text-spa-muted mb-2">Bạn là khách hàng muốn đặt lịch?</p>
-          <Link
-            to="/book"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-spa-rose-deep hover:underline"
-          >
-            <CalendarPlus className="w-4 h-4" />
-            <span>Mở Trang Đặt Lịch Online</span>
-          </Link>
-        </div>
       </div>
     </div>
   );

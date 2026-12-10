@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Camera, Trash2 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
-import type { Customer } from '../../types/models';
-import { SKIN_CONDITION_PRESETS, generateId } from '../../utils/format';
+import type { Customer, CustomerPhoto } from '../../types/models';
+import { SKIN_CONDITION_PRESETS, generateId, todayISO } from '../../utils/format';
+import { compressImageFile } from '../../utils/image';
 
 interface CustomerFormModalProps {
   open: boolean;
@@ -26,7 +28,10 @@ export function CustomerFormModal({
   const [treatmentProtocol, setTreatmentProtocol] = useState('');
   const [homecareNotes, setHomecareNotes] = useState('');
   const [deviceSettings, setDeviceSettings] = useState('');
+  const [skinPhotos, setSkinPhotos] = useState<CustomerPhoto[]>([]);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -39,6 +44,7 @@ export function CustomerFormModal({
     setTreatmentProtocol(initial?.treatmentProtocol || '');
     setHomecareNotes(initial?.homecareNotes || '');
     setDeviceSettings(initial?.deviceSettings || '');
+    setSkinPhotos(initial?.skinPhotos || []);
     setCustomTag('');
   }, [open, initial]);
 
@@ -55,6 +61,27 @@ export function CustomerFormModal({
       setSkinConditions((prev) => [...prev, t]);
     }
     setCustomTag('');
+  };
+
+  const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setUploadingPhoto(true);
+    try {
+      const added: CustomerPhoto[] = [];
+      for (const file of files) {
+        const dataUrl = await compressImageFile(file);
+        added.push({
+          id: generateId('photo'),
+          dataUrl,
+          takenAt: todayISO(),
+        });
+      }
+      setSkinPhotos((prev) => [...prev, ...added]);
+    } finally {
+      setUploadingPhoto(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -74,6 +101,7 @@ export function CustomerFormModal({
         treatmentProtocol: treatmentProtocol.trim(),
         homecareNotes: homecareNotes.trim() || undefined,
         deviceSettings: deviceSettings.trim() || undefined,
+        skinPhotos,
         createdAt: initial?.createdAt || now,
         updatedAt: now,
       });
@@ -229,14 +257,65 @@ export function CustomerFormModal({
 
         <div>
           <label className="block text-xs font-semibold text-spa-plum mb-1">
-            Thông số máy / Mức năng lượng
+            Thông số máy / Liều lượng (Filler, Botox)
           </label>
           <input
             value={deviceSettings}
             onChange={(e) => setDeviceSettings(e.target.value)}
-            placeholder="VD: Diode Laser 14J, RF 40°C..."
+            placeholder="VD: Diode Laser 14J, Juvederm 1cc môi, Botox 40U..."
             className="w-full px-3.5 py-2 rounded-xl border border-spa-border text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
           />
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="block text-xs font-semibold text-spa-plum">
+              Hình ảnh tình trạng da ({skinPhotos.length})
+            </label>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingPhoto}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-spa-rose-soft text-spa-rose-deep text-xs font-semibold"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>{uploadingPhoto ? 'Đang xử lý...' : '+ Tải ảnh'}</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handlePhotoUpload}
+              className="hidden"
+            />
+          </div>
+          {skinPhotos.length > 0 && (
+            <div className="grid grid-cols-3 gap-2">
+              {skinPhotos.map((photo) => (
+                <div
+                  key={photo.id}
+                  className="relative rounded-xl overflow-hidden border border-spa-border bg-spa-cream aspect-square"
+                >
+                  <img
+                    src={photo.dataUrl}
+                    alt={photo.caption || 'Ảnh da khách hàng'}
+                    className="w-full h-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSkinPhotos((prev) => prev.filter((p) => p.id !== photo.id))
+                    }
+                    className="absolute top-1 right-1 p-1 rounded-full bg-black/60 text-white"
+                    aria-label="Xóa ảnh"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex gap-2 pt-2">

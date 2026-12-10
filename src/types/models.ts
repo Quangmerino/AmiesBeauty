@@ -2,6 +2,7 @@ export type ServiceCategory =
   | 'hair_removal'
   | 'skincare'
   | 'acne_treatment'
+  | 'filler_botox'
   | 'nail'
   | 'lash'
   | 'other';
@@ -16,6 +17,13 @@ export interface ServiceTemplate {
   durationMinutes: number;
 }
 
+export interface CustomerPhoto {
+  id: string;
+  dataUrl: string;
+  caption?: string;
+  takenAt: string;
+}
+
 export interface Customer {
   id: string;
   fullName: string;
@@ -27,6 +35,7 @@ export interface Customer {
   treatmentProtocol: string;
   homecareNotes?: string;
   deviceSettings?: string;
+  skinPhotos?: CustomerPhoto[];
   createdAt: string;
   updatedAt: string;
 }

@@ -93,6 +93,35 @@ export class LocalRepository implements DataRepository {
     const existingServices = await db.count('services');
     if (existingCustomers === 0 && existingServices === 0) {
       await this.seedInitialData(db);
+    } else {
+      await this.ensureFillerBotoxTemplates(db);
+    }
+  }
+
+  private async ensureFillerBotoxTemplates(db: IDBPDatabase<AmiesDB>): Promise<void> {
+    const filler = await db.get('services', 'srv_filler');
+    const botox = await db.get('services', 'srv_botox');
+    if (!filler) {
+      await db.put('services', {
+        id: 'srv_filler',
+        name: 'Tiêm Filler (Môi / Má / Cằm / Rãnh cười)',
+        category: 'filler_botox',
+        defaultCycleDays: 180,
+        defaultSessions: 1,
+        defaultPrice: 4500000,
+        durationMinutes: 45,
+      });
+    }
+    if (!botox) {
+      await db.put('services', {
+        id: 'srv_botox',
+        name: 'Tiêm Botox (Xóa nhăn / Gọn hàm)',
+        category: 'filler_botox',
+        defaultCycleDays: 120,
+        defaultSessions: 1,
+        defaultPrice: 3500000,
+        durationMinutes: 30,
+      });
     }
   }
 
@@ -136,6 +165,24 @@ export class LocalRepository implements DataRepository {
         defaultSessions: 8,
         defaultPrice: 3200000,
         durationMinutes: 75,
+      },
+      {
+        id: 'srv_filler',
+        name: 'Tiêm Filler (Môi / Má / Cằm / Rãnh cười)',
+        category: 'filler_botox',
+        defaultCycleDays: 180,
+        defaultSessions: 1,
+        defaultPrice: 4500000,
+        durationMinutes: 45,
+      },
+      {
+        id: 'srv_botox',
+        name: 'Tiêm Botox (Xóa nhăn / Gọn hàm)',
+        category: 'filler_botox',
+        defaultCycleDays: 120,
+        defaultSessions: 1,
+        defaultPrice: 3500000,
+        durationMinutes: 30,
       },
       {
         id: 'srv_nail_gel',

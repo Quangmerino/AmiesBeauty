@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -11,10 +11,13 @@ import {
   MessageCircle,
   Sparkles,
   Trash2,
+  Camera,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
+import { Modal } from '../components/ui/Modal';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { SessionDots } from '../components/ui/SessionDots';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -24,13 +27,16 @@ import { CheckinModal } from '../components/customer/CheckinModal';
 import { PaymentModal } from '../components/customer/PaymentModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
-import type { CustomerPackage } from '../types/models';
+import type { CustomerPackage, CustomerPhoto } from '../types/models';
 import {
   CATEGORY_LABELS,
   diffDaysFromToday,
   formatDateVN,
   formatVND,
+  generateId,
+  todayISO,
 } from '../utils/format';
+import { compressImageFile } from '../utils/image';
 import { openZaloWithReminder } from '../services/zaloService';
 
 type DetailTab = 'profile' | 'packages' | 'payments';
@@ -58,6 +64,9 @@ export function CustomerDetailPage() {
   const [showAddPackage, setShowAddPackage] = useState(false);
   const [checkinPkg, setCheckinPkg] = useState<CustomerPackage | null>(null);
   const [paymentPkg, setPaymentPkg] = useState<CustomerPackage | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<CustomerPhoto | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const customer = useMemo(() => customers.find((c) => c.id === id), [customers, id]);
 
@@ -124,6 +133,44 @@ export function CustomerDetailPage() {
     await deleteCustomer(customer.id);
     showToast('Đã xóa hồ sơ khách hàng', 'info');
     navigate('/customers');
+  };
+
+  const handleQuickPhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setUploadingPhoto(true);
+    try {
+      const added: CustomerPhoto[] = [];
+      for (const file of files) {
+        const dataUrl = await compressImageFile(file);
+        added.push({
+          id: generateId('photo'),
+          dataUrl,
+          takenAt: todayISO(),
+        });
+      }
+      await saveCustomer({
+        ...customer,
+        skinPhotos: [...(customer.skinPhotos || []), ...added],
+        updatedAt: new Date().toISOString(),
+      });
+      showToast(`Đã thêm ${added.length} ảnh tình trạng da`);
+    } catch {
+      showToast('Không thể tải ảnh lên', 'error');
+    } finally {
+      setUploadingPhoto(false);
+      if (photoInputRef.current) photoInputRef.current.value = '';
+    }
+  };
+
+  const handleDeletePhoto = async (photoId: string) => {
+    await saveCustomer({
+      ...customer,
+      skinPhotos: (customer.skinPhotos || []).filter((p) => p.id !== photoId),
+      updatedAt: new Date().toISOString(),
+    });
+    setPreviewPhoto(null);
+    showToast('Đã xóa ảnh', 'info');
   };
 
   return (
@@ -264,9 +311,63 @@ export function CustomerDetailPage() {
             {customer.deviceSettings && (
               <div className="p-2.5 rounded-xl bg-spa-cream border border-spa-border">
                 <p className="text-[11px] font-semibold text-spa-rose-deep">
-                  Thông số máy / Năng lượng
+                  Thông số máy / Liều lượng (Filler, Botox)
                 </p>
                 <p className="text-xs text-spa-plum mt-0.5">{customer.deviceSettings}</p>
+              </div>
+            )}
+          </Card>
+
+          <Card className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
+                Hình ảnh tình trạng da ({customer.skinPhotos?.length || 0})
+              </h3>
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={uploadingPhoto}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-spa-rose-soft text-spa-rose-deep text-xs font-semibold"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>{uploadingPhoto ? 'Đang tải...' : '+ Thêm ảnh'}</span>
+              </button>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleQuickPhotoUpload}
+                className="hidden"
+              />
+            </div>
+
+            {customer.skinPhotos && customer.skinPhotos.length > 0 ? (
+              <div className="grid grid-cols-3 gap-2">
+                {customer.skinPhotos.map((photo) => (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    onClick={() => setPreviewPhoto(photo)}
+                    className="relative rounded-xl overflow-hidden border border-spa-border bg-spa-cream aspect-square group"
+                  >
+                    <img
+                      src={photo.dataUrl}
+                      alt={photo.caption || 'Ảnh tình trạng da'}
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/55 text-[10px] text-white">
+                      {formatDateVN(photo.takenAt)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="py-5 text-center rounded-xl border border-dashed border-spa-border bg-spa-cream/40">
+                <ImageIcon className="w-6 h-6 text-spa-muted mx-auto mb-1 opacity-60" />
+                <p className="text-xs text-spa-muted">
+                  Chưa có ảnh tình trạng da. Bấm "+ Thêm ảnh" để lưu ảnh trước/sau điều trị.
+                </p>
               </div>
             )}
           </Card>
@@ -544,6 +645,34 @@ export function CustomerDetailPage() {
           showToast('Đã ghi nhận thanh toán');
         }}
       />
+
+      <Modal
+        open={Boolean(previewPhoto)}
+        onClose={() => setPreviewPhoto(null)}
+        title={
+          previewPhoto
+            ? `Ảnh da • ${formatDateVN(previewPhoto.takenAt)}`
+            : 'Ảnh tình trạng da'
+        }
+      >
+        {previewPhoto && (
+          <div className="space-y-3">
+            <img
+              src={previewPhoto.dataUrl}
+              alt={previewPhoto.caption || 'Ảnh tình trạng da'}
+              className="w-full max-h-[60vh] object-contain rounded-2xl bg-spa-cream border border-spa-border"
+            />
+            <button
+              type="button"
+              onClick={() => handleDeletePhoto(previewPhoto.id)}
+              className="w-full py-2.5 rounded-xl border border-red-200 text-red-600 text-xs font-semibold flex items-center justify-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Xóa ảnh này</span>
+            </button>
+          </div>
+        )}
+      </Modal>
     </MobileShell>
   );
 }

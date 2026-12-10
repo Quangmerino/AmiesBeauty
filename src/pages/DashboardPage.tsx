@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import {
   Bell,
   CalendarPlus,
-  Clock,
   CreditCard,
   MessageCircle,
   Phone,
   Sparkles,
-  AlertCircle,
+  Users,
+  Layers,
 } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
@@ -20,16 +20,10 @@ import { buildReminders, type ReminderGroup, type ReminderItem } from '../servic
 import { openZaloWithReminder } from '../services/zaloService';
 import { downloadIcsEvent } from '../services/icsService';
 import { notificationService } from '../services/notificationService';
-import { formatDateVN, formatShortVND, todayISO } from '../utils/format';
+import { formatDateVN, formatShortVND } from '../utils/format';
 
 export function DashboardPage() {
-  const {
-    settings,
-    customers,
-    packages,
-    bookings,
-    pendingBookingsCount,
-  } = useApp();
+  const { settings, customers, packages, bookings } = useApp();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -37,14 +31,9 @@ export function DashboardPage() {
     notificationService.isSupported() ? Notification.permission : 'unsupported'
   );
 
-  const today = todayISO();
-
-  const todayBookingsCount = useMemo(
-    () =>
-      bookings.filter(
-        (b) => b.date === today && (b.status === 'confirmed' || b.status === 'pending')
-      ).length,
-    [bookings, today]
+  const activePackagesCount = useMemo(
+    () => packages.filter((p) => p.status === 'active').length,
+    [packages]
   );
 
   const totalDebt = useMemo(
@@ -75,7 +64,7 @@ export function DashboardPage() {
     if (res === 'granted') {
       await notificationService.send({
         title: `${settings.spaName} — Nhắc việc hôm nay`,
-        body: `Có ${pendingBookingsCount} đơn chờ duyệt và ${reminders.length} khách cần nhắc lịch.`,
+        body: `Có ${reminders.length} khách cần nhắc lịch chăm sóc.`,
         tag: 'amies-daily-summary',
       });
       showToast('Đã bật thông báo trình duyệt');
@@ -156,9 +145,6 @@ export function DashboardPage() {
 
             <div className="flex items-center justify-between text-[11px] text-spa-muted">
               <span>Ngày dự kiến: {formatDateVN(item.dueDate)}</span>
-              {item.hasConfirmedBookingOnDueDate && (
-                <span className="text-emerald-700 font-semibold">Đã có lịch hẹn</span>
-              )}
             </div>
 
             <div className="grid grid-cols-3 gap-2 pt-2 border-t border-spa-border/70">
@@ -196,36 +182,27 @@ export function DashboardPage() {
     <MobileShell title={settings.spaName} subtitle="Tổng quan & Nhắc lịch hôm nay">
       {/* KPI Grid */}
       <div className="grid grid-cols-2 gap-3">
-        <Card
-          onClick={() => navigate('/bookings')}
-          className={`space-y-1 ${
-            pendingBookingsCount > 0 ? 'border-red-200 bg-red-50/40' : ''
-          }`}
-        >
+        <Card onClick={() => navigate('/customers')} className="space-y-1">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-spa-muted">Chờ xác nhận</span>
-            <AlertCircle
-              className={`w-4 h-4 ${
-                pendingBookingsCount > 0 ? 'text-red-500' : 'text-spa-muted'
-              }`}
-            />
+            <span className="text-xs font-medium text-spa-muted">Khách hàng</span>
+            <Users className="w-4 h-4 text-spa-rose" />
           </div>
-          <p className="text-2xl font-bold text-spa-plum">{pendingBookingsCount}</p>
+          <p className="text-2xl font-bold text-spa-plum">{customers.length}</p>
           <p className="text-[11px] text-spa-rose-deep font-medium">
-            Bấm để duyệt lịch →
+            Xem hồ sơ & bệnh án →
           </p>
         </Card>
 
-        <Card onClick={() => navigate('/bookings')} className="space-y-1">
+        <Card onClick={() => navigate('/customers')} className="space-y-1">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-spa-muted">Lịch hôm nay</span>
-            <Clock className="w-4 h-4 text-spa-rose" />
+            <span className="text-xs font-medium text-spa-muted">Gói đang chạy</span>
+            <Layers className="w-4 h-4 text-emerald-600" />
           </div>
-          <p className="text-2xl font-bold text-spa-plum">{todayBookingsCount}</p>
-          <p className="text-[11px] text-spa-muted">{formatDateVN(today)}</p>
+          <p className="text-2xl font-bold text-spa-plum">{activePackagesCount}</p>
+          <p className="text-[11px] text-spa-muted">Đang theo dõi liệu trình</p>
         </Card>
 
-        <Card onClick={() => navigate('/customers')} className="space-y-1">
+        <Card className="space-y-1">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-spa-muted">Cần nhắc lịch</span>
             <Bell className="w-4 h-4 text-amber-500" />
@@ -239,7 +216,7 @@ export function DashboardPage() {
         <Card onClick={() => navigate('/settings')} className="space-y-1">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-spa-muted">Tổng công nợ</span>
-            <CreditCard className="w-4 h-4 text-emerald-600" />
+            <CreditCard className="w-4 h-4 text-red-500" />
           </div>
           <p className="text-xl font-bold text-red-600">
             {formatShortVND(totalDebt)}
@@ -254,7 +231,7 @@ export function DashboardPage() {
           <div className="flex items-center gap-2.5 min-w-0">
             <Bell className="w-5 h-5 text-spa-rose-deep shrink-0" />
             <p className="text-xs text-spa-plum">
-              Bật thông báo trình duyệt để không bỏ lỡ lịch hẹn & đơn đặt mới.
+              Bật thông báo trình duyệt để không bỏ lỡ lịch nhắc khách hàng.
             </p>
           </div>
           <button

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
-import { Sparkles, ExternalLink } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Sparkles } from 'lucide-react';
 import { BottomNav } from './BottomNav';
 import { useApp } from '../../store/AppContext';
 
@@ -36,18 +35,7 @@ export function MobileShell({
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {rightAction || (
-              <Link
-                to="/book"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-spa-rose-soft text-spa-rose-deep text-xs font-medium border border-spa-border hover:bg-spa-rose/15 transition-colors"
-                title="Mở trang đặt lịch công khai cho khách"
-              >
-                <span>Trang đặt lịch</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
-            )}
-          </div>
+          {rightAction && <div className="flex items-center gap-2 shrink-0">{rightAction}</div>}
         </div>
       </header>
 
