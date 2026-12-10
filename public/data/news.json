@@ -1,0 +1,68 @@
+{
+  "updatedAt": "2026-12-10T06:00:00.000Z",
+  "articles": [
+    {
+      "id": "seed_derm_1",
+      "title": "Phác đồ phục hồi hàng rào bảo vệ da nhạy cảm sau peel và laser",
+      "summary": "Hướng dẫn lựa chọn hoạt chất Panthenol (B5), Ceramide và Hyaluronic Acid giúp làm dịu nhanh tình trạng đỏ rát và tái tạo biểu bì an toàn.",
+      "url": "https://suckhoedoisong.vn/lam-dep.htm",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-10T05:30:00.000Z"
+    },
+    {
+      "id": "seed_derm_2",
+      "title": "Lưu ý quan trọng khi điều trị mụn viêm và ngăn ngừa sẹo rỗ",
+      "summary": "Các chuyên gia da liễu khuyến cáo không tự ý nặn mụn tại nhà khi nhân mụn chưa gom cồi, kết hợp ánh sáng sinh học xanh giúp giảm viêm hiệu quả.",
+      "url": "https://www.aad.org/public/diseases/acne",
+      "sourceName": "AAD Dermatology",
+      "category": "dermatology",
+      "publishedAt": "2026-12-09T14:00:00.000Z"
+    },
+    {
+      "id": "seed_derm_3",
+      "title": "Triệt lông Diode Laser: Khoảng cách chu kỳ bao nhiêu ngày là tối ưu?",
+      "summary": "Chu kỳ nang lông phát triển theo pha Anagen khác nhau ở từng vùng cơ thể; duy trì lịch hẹn 25-30 ngày giúp đạt hiệu quả triệt sạch bền vững.",
+      "url": "https://dermnetnz.org/",
+      "sourceName": "DermNet NZ",
+      "category": "dermatology",
+      "publishedAt": "2026-12-08T09:00:00.000Z"
+    },
+    {
+      "id": "seed_nail_1",
+      "title": "Xu hướng Nail Mắt Mèo Hồng Thạch & Chrome Ngọc Trai 2026",
+      "summary": "Kiểu móng gel trong veo kết hợp hiệu ứng mắt mèo ánh nhũ mịn và đầu móng French mảnh đang được khách hàng trẻ yêu thích nhất tại các salon.",
+      "url": "https://www.allure.com/skin-care",
+      "sourceName": "Allure Beauty",
+      "category": "nail",
+      "publishedAt": "2026-12-10T03:00:00.000Z"
+    },
+    {
+      "id": "seed_nail_2",
+      "title": "Glazed Donut & Milky Nails: Gam màu trung tính tôn da tay",
+      "summary": "Tone trắng sữa, hồng phấn pastel và beige trong giúp bàn tay trông thanh thoát, phù hợp cả đi làm lẫn dự tiệc cuối năm.",
+      "url": "https://www.byrdie.com/nails-4628408",
+      "sourceName": "Byrdie Nails",
+      "category": "nail",
+      "publishedAt": "2026-12-09T10:00:00.000Z"
+    },
+    {
+      "id": "seed_lash_1",
+      "title": "Mi Thiết Kế Wet Look & Anime Lash: Tự nhiên nhưng vẫn sắc nét",
+      "summary": "Kỹ thuật phối sợi chụm tạo hiệu ứng ướt nhẹ giúp đôi mắt to tròn mà không gây nặng mí, giữ nếp bền 3-4 tuần.",
+      "url": "https://www.allure.com/makeup",
+      "sourceName": "Allure Beauty",
+      "category": "lash",
+      "publishedAt": "2026-12-10T02:00:00.000Z"
+    },
+    {
+      "id": "seed_lash_2",
+      "title": "Cách chăm sóc mi nối để giữ độ bền lâu và không rụng mi thật",
+      "summary": "Tránh dầu tẩy trang gốc dầu ở vùng mắt, chải mi nhẹ nhàng mỗi sáng bằng cọ xoắn và dặm mi định kỳ sau 21 ngày.",
+      "url": "https://www.byrdie.com/eyelash-extensions",
+      "sourceName": "Byrdie Beauty",
+      "category": "lash",
+      "publishedAt": "2026-12-08T16:00:00.000Z"
+    }
+  ]
+}
