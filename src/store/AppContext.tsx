@@ -7,18 +7,25 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
 import type {
   AppSettings,
   Booking,
   BookingStatus,
   Customer,
   CustomerPackage,
+  CustomerPhoto,
   ExportDataPayload,
   PaymentRecord,
   ServiceTemplate,
   SessionLog,
   SlotOverride,
 } from '../types/models';
+import { getFirebaseServices } from '../services/firebase/config';
 import { getRepository } from '../services/repository';
 import { DEFAULT_SETTINGS } from '../services/repository/localRepository';
 import { addDaysISO, generateId } from '../utils/format';
@@ -45,9 +52,11 @@ interface AppContextValue {
   ready: boolean;
   repoMode: 'local' | 'cloud';
   isAuthenticated: boolean;
+  userEmail?: string;
   loginWithPin: (pin: string) => boolean;
+  loginWithEmail: (email: string, password: string) => Promise<void>;
   skipDemoLogin: () => void;
-  logout: () => void;
+  logout: () => Promise<void>;
 
   settings: AppSettings;
   services: ServiceTemplate[];
@@ -65,6 +74,9 @@ interface AppContextValue {
   deleteService: (id: string) => Promise<void>;
   saveCustomer: (customer: Customer) => Promise<void>;
   deleteCustomer: (id: string) => Promise<void>;
+  listCustomerPhotos: (customerId: string) => Promise<CustomerPhoto[]>;
+  saveCustomerPhoto: (customerId: string, photo: CustomerPhoto) => Promise<void>;
+  deleteCustomerPhoto: (customerId: string, photoId: string) => Promise<void>;
   savePackage: (pkg: CustomerPackage, initialPayment?: Omit<PaymentInput, 'pkg'>) => Promise<void>;
   deletePackage: (id: string) => Promise<void>;
   checkinSession: (input: CheckinInput) => Promise<CustomerPackage>;
@@ -82,8 +94,9 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
   const repo = useMemo(() => getRepository(), []);
   const [ready, setReady] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(
-    () => sessionStorage.getItem(AUTH_KEY) === '1'
+  const [userEmail, setUserEmail] = useState<string | undefined>(undefined);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() =>
+    repo.mode === 'local' ? sessionStorage.getItem(AUTH_KEY) === '1' : false
   );
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -127,13 +140,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    (async () => {
-      await repo.init();
-      await refreshAll();
-      if (active) setReady(true);
-    })();
+
+    if (repo.mode === 'local') {
+      (async () => {
+        await repo.init();
+        await refreshAll();
+        if (active) setReady(true);
+      })();
+      return () => {
+        active = false;
+      };
+    }
+
+    const { auth } = getFirebaseServices();
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      if (!active) return;
+      if (user) {
+        setUserEmail(user.email || undefined);
+        setIsAuthenticated(true);
+        try {
+          await repo.init();
+          await refreshAll();
+        } finally {
+          if (active) setReady(true);
+        }
+      } else {
+        setUserEmail(undefined);
+        setIsAuthenticated(false);
+        setReady(true);
+      }
+    });
+
     return () => {
       active = false;
+      unsub();
     };
   }, [repo, refreshAll]);
 
@@ -150,15 +190,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [settings.adminPinHash]
   );
 
+  const loginWithEmail = useCallback(async (email: string, password: string) => {
+    const { auth } = getFirebaseServices();
+    await signInWithEmailAndPassword(auth, email.trim(), password);
+  }, []);
+
   const skipDemoLogin = useCallback(() => {
     sessionStorage.setItem(AUTH_KEY, '1');
     setIsAuthenticated(true);
   }, []);
 
-  const logout = useCallback(() => {
-    sessionStorage.removeItem(AUTH_KEY);
-    setIsAuthenticated(false);
-  }, []);
+  const logout = useCallback(async () => {
+    if (repo.mode === 'cloud') {
+      const { auth } = getFirebaseServices();
+      await signOut(auth);
+    } else {
+      sessionStorage.removeItem(AUTH_KEY);
+      setIsAuthenticated(false);
+    }
+  }, [repo.mode]);
 
   const saveSettings = useCallback(
     async (next: AppSettings) => {
@@ -197,6 +247,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await repo.deleteCustomer(id);
       setCustomers(await repo.listCustomers());
     },
+    [repo]
+  );
+
+  const listCustomerPhotos = useCallback(
+    (customerId: string) => repo.listCustomerPhotos(customerId),
+    [repo]
+  );
+
+  const saveCustomerPhoto = useCallback(
+    (customerId: string, photo: CustomerPhoto) =>
+      repo.saveCustomerPhoto(customerId, photo),
+    [repo]
+  );
+
+  const deleteCustomerPhoto = useCallback(
+    (customerId: string, photoId: string) =>
+      repo.deleteCustomerPhoto(customerId, photoId),
     [repo]
   );
 
@@ -360,7 +427,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ready,
         repoMode: repo.mode,
         isAuthenticated,
+        userEmail,
         loginWithPin,
+        loginWithEmail,
         skipDemoLogin,
         logout,
         settings,
@@ -378,6 +447,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         deleteService,
         saveCustomer,
         deleteCustomer,
+        listCustomerPhotos,
+        saveCustomerPhoto,
+        deleteCustomerPhoto,
         savePackage,
         deletePackage,
         checkinSession,

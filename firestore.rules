@@ -1,0 +1,47 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Chỉ cho phép tài khoản Quản trị Spa đã đăng nhập qua Firebase Auth
+    function isAdmin() {
+      return request.auth != null;
+    }
+
+    match /settings/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /services/{serviceId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /customers/{customerId} {
+      allow read, write: if isAdmin();
+
+      // Subcollection lưu ảnh tình trạng da (tách riêng để không làm nặng danh sách khách)
+      match /photos/{photoId} {
+        allow read, write: if isAdmin();
+      }
+    }
+
+    match /packages/{packageId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /sessionLogs/{logId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /slotOverrides/{overrideId} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

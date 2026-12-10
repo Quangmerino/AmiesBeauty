@@ -3,6 +3,7 @@ import type {
   Booking,
   Customer,
   CustomerPackage,
+  CustomerPhoto,
   ExportDataPayload,
   PaymentRecord,
   ServiceTemplate,
@@ -28,6 +29,11 @@ export interface DataRepository {
   getCustomer(id: string): Promise<Customer | undefined>;
   saveCustomer(customer: Customer): Promise<void>;
   deleteCustomer(id: string): Promise<void>;
+
+  // Customer Skin Photos (subcollection on Cloud, embedded on Local)
+  listCustomerPhotos(customerId: string): Promise<CustomerPhoto[]>;
+  saveCustomerPhoto(customerId: string, photo: CustomerPhoto): Promise<void>;
+  deleteCustomerPhoto(customerId: string, photoId: string): Promise<void>;
 
   // Packages
   listPackages(customerId?: string): Promise<CustomerPackage[]>;

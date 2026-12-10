@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -54,6 +54,9 @@ export function CustomerDetailPage() {
     payments,
     saveCustomer,
     deleteCustomer,
+    listCustomerPhotos,
+    saveCustomerPhoto,
+    deleteCustomerPhoto,
     savePackage,
     checkinSession,
     recordPayment,
@@ -65,10 +68,22 @@ export function CustomerDetailPage() {
   const [checkinPkg, setCheckinPkg] = useState<CustomerPackage | null>(null);
   const [paymentPkg, setPaymentPkg] = useState<CustomerPackage | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<CustomerPhoto | null>(null);
+  const [photos, setPhotos] = useState<CustomerPhoto[]>([]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const customer = useMemo(() => customers.find((c) => c.id === id), [customers, id]);
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    listCustomerPhotos(id).then((res) => {
+      if (active) setPhotos(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [id, listCustomerPhotos]);
 
   const custPackages = useMemo(
     () => packages.filter((p) => p.customerId === id),
@@ -143,17 +158,15 @@ export function CustomerDetailPage() {
       const added: CustomerPhoto[] = [];
       for (const file of files) {
         const dataUrl = await compressImageFile(file);
-        added.push({
+        const photo: CustomerPhoto = {
           id: generateId('photo'),
           dataUrl,
           takenAt: todayISO(),
-        });
+        };
+        await saveCustomerPhoto(customer.id, photo);
+        added.push(photo);
       }
-      await saveCustomer({
-        ...customer,
-        skinPhotos: [...(customer.skinPhotos || []), ...added],
-        updatedAt: new Date().toISOString(),
-      });
+      setPhotos((prev) => [...added, ...prev]);
       showToast(`Đã thêm ${added.length} ảnh tình trạng da`);
     } catch {
       showToast('Không thể tải ảnh lên', 'error');
@@ -164,11 +177,8 @@ export function CustomerDetailPage() {
   };
 
   const handleDeletePhoto = async (photoId: string) => {
-    await saveCustomer({
-      ...customer,
-      skinPhotos: (customer.skinPhotos || []).filter((p) => p.id !== photoId),
-      updatedAt: new Date().toISOString(),
-    });
+    await deleteCustomerPhoto(customer.id, photoId);
+    setPhotos((prev) => prev.filter((p) => p.id !== photoId));
     setPreviewPhoto(null);
     showToast('Đã xóa ảnh', 'info');
   };
@@ -321,7 +331,7 @@ export function CustomerDetailPage() {
           <Card className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
-                Hình ảnh tình trạng da ({customer.skinPhotos?.length || 0})
+                Hình ảnh tình trạng da ({photos.length})
               </h3>
               <button
                 type="button"
@@ -342,9 +352,9 @@ export function CustomerDetailPage() {
               />
             </div>
 
-            {customer.skinPhotos && customer.skinPhotos.length > 0 ? (
+            {photos.length > 0 ? (
               <div className="grid grid-cols-3 gap-2">
-                {customer.skinPhotos.map((photo) => (
+                {photos.map((photo) => (
                   <button
                     key={photo.id}
                     type="button"

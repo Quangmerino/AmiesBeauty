@@ -1,42 +1,31 @@
 # Amies Spa & Beauty
 
-Ứng dụng Mobile-First PWA quản lý khách hàng, liệu trình, công nợ, nhắc lịch định kỳ và đặt lịch online cho **Amies Spa & Beauty**.
+Ứng dụng Mobile-First PWA quản trị khách hàng, hồ sơ bệnh lý da (có ảnh đính kèm), liệu trình (bao gồm **Tiêm Filler / Botox**), công nợ và nhắc lịch định kỳ cho **Amies Spa & Beauty**.
 
 ## Tính năng chính
 
-- **Cổng Quản trị (PIN mặc định `1234` hoặc vào nhanh Local Demo)**:
-  - **Tổng quan & Nhắc lịch**: Thống kê đơn chờ duyệt, lịch hôm nay, công nợ; danh sách nhắc lịch theo chu kỳ (`Quá hạn`, `Hôm nay`, `Sắp tới 3 ngày`) với nút **Gọi**, **Nhắn Zalo 1 chạm** (tự copy mẫu tin nhắn), và **Xuất lịch `.ics`**.
-  - **Đặt lịch & Sức chứa theo ca**: Duyệt đơn online, đặt lịch hộ khách, tăng/giảm số khách tối đa từng ca theo số KTV hoặc tạm đóng ca.
-  - **Khách hàng (CRM)**: Lưu hồ sơ, cảnh báo dị ứng, tag bệnh lý da, phác đồ điều trị, thông số máy; theo dõi gói dịch vụ trực quan (`ProgressBar` + `SessionDots`), check-in trừ buổi, thu tiền & công nợ.
-  - **Tin tức chuyên ngành**: Tự động cập nhật kiến thức Da liễu, xu hướng Nail & Mi hàng ngày từ RSS qua GitHub Actions.
-  - **Cài đặt & Sao lưu**: Quản lý dịch vụ, khung giờ mặc định, danh sách công nợ toàn spa, Export/Import JSON.
-- **Cổng Đặt lịch công khai (`/#/book`)**: Khách hàng xem trực tiếp khung giờ còn chỗ / hết chỗ / tạm đóng và gửi yêu cầu đặt lịch không cần đăng nhập.
+- **Tổng quan & Nhắc lịch**: Thống kê khách hàng, gói đang chạy, công nợ; danh sách nhắc lịch theo chu kỳ (`Quá hạn`, `Hôm nay`, `Sắp tới 3 ngày`) với nút **Gọi**, **Nhắn Zalo 1 chạm** và **Xuất lịch `.ics`**.
+- **Khách hàng & Hồ sơ da (CRM)**:
+  - Lưu cảnh báo dị ứng, tag bệnh lý, phác đồ điều trị, thông số máy / liều lượng (Filler cc, Botox unit).
+  - **Upload hình ảnh tình trạng da**: Tự động nén ảnh gọn nhẹ, xem phóng to trước/sau điều trị.
+  - Theo dõi gói dịch vụ trực quan (`ProgressBar` + `SessionDots`), check-in trừ buổi, thu tiền & công nợ.
+- **Tin tức chuyên ngành**: Tự động cập nhật kiến thức Da liễu, xu hướng Nail & Mi hàng ngày từ RSS qua GitHub Actions.
+- **Cài đặt & Sao lưu**: Quản lý dịch vụ, danh sách công nợ toàn spa, Export/Import JSON.
 
-## Chạy ở máy cá nhân
+## Kiến trúc Firebase Free (Spark Plan)
 
-```bash
-npm install
-npm run dev
-```
+Để tối ưu hoàn toàn trong hạn mức miễn phí của Firebase (50.000 lượt đọc/ngày, 1 GiB lưu trữ, không cần thẻ tín dụng):
+- **Tách ảnh sang Subcollection**: `customers/{customerId}` chỉ lưu thông tin chữ nhẹ; ảnh da được nén JPEG và lưu riêng trong `customers/{customerId}/photos/{photoId}` (chỉ tải khi mở chi tiết khách hàng).
+- **Persistent Local Cache**: Bật `persistentLocalCache()` giúp dữ liệu cache ngay trên IndexedDB của thiết bị, hạn chế tối đa lượt đọc lại từ server.
+- **Bảo mật**: File [firestore.rules](file:///Users/minhquang98/Documents/Amies/firestore.rules) chặn toàn bộ truy cập chưa đăng nhập (`request.auth != null`).
 
-Build bản production:
+### Hướng dẫn nối Firebase (5 phút)
+1. Tạo project miễn phí tại [Firebase Console](https://console.firebase.google.com/).
+2. Bật **Authentication → Sign-in method → Email/Password**, tạo 1 tài khoản Admin cho chủ Spa.
+3. Vào **Authentication → Settings → Authorized domains**, thêm `quangmerino.github.io`.
+4. Tạo **Firestore Database** (chọn region `asia-southeast1` Singapore), dán nội dung file `firestore.rules` vào tab **Rules** và bấm **Publish**.
+5. Lấy 6 thông số Web App Config (`apiKey`, `authDomain`, `projectId`, `storageBucket`, `messagingSenderId`, `appId`) điền vào:
+   - Máy cá nhân: tạo file `.env.local` theo mẫu `.env.example`.
+   - GitHub Pages: vào **Repo Settings → Secrets and variables → Actions → New repository secret** và thêm 6 biến `VITE_FIREBASE_*`.
 
-```bash
-npm run build
-```
-
-## Triển khai lên GitHub Pages
-
-1. Đẩy mã nguồn lên GitHub (nhánh `main`).
-2. Vào **Settings → Pages** → mục **Build and deployment** chọn **Source: GitHub Actions**.
-3. Workflow `.github/workflows/deploy.yml` sẽ tự động build và xuất bản ứng dụng.
-4. Workflow `.github/workflows/fetch-news.yml` chạy tự động lúc `06:00 AM` giờ Việt Nam hàng ngày để cập nhật `public/data/news.json`.
-
-## Cài đặt lên màn hình chính điện thoại (PWA)
-
-- **iPhone (Safari)**: Mở link web → bấm nút **Chia sẻ (Share)** → chọn **Thêm vào MH chính (Add to Home Screen)**.
-- **Android (Chrome)**: Mở link web → bấm menu **⋮** → chọn **Cài đặt ứng dụng / Thêm vào màn hình chính**.
-
-## Đồng bộ Cloud (Tùy chọn)
-
-Mặc định ứng dụng chạy ở chế độ **Local IndexedDB** kèm dữ liệu mẫu. Để đồng bộ dữ liệu real-time giữa trang `/#/book` của khách và máy chủ Spa, cấu hình adapter trong `src/services/repository/cloudRepository.ts` và thêm biến môi trường (`VITE_SUPABASE_URL` / `VITE_FIREBASE_API_KEY`) vào `.env.local` hoặc GitHub Secrets.
+> Khi chưa gắn biến `VITE_FIREBASE_*`, ứng dụng tự động chạy ở chế độ **Local IndexedDB** kèm dữ liệu mẫu.

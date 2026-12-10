@@ -4,6 +4,7 @@ import type {
   Booking,
   Customer,
   CustomerPackage,
+  CustomerPhoto,
   ExportDataPayload,
   PaymentRecord,
   ServiceTemplate,
@@ -520,6 +521,25 @@ export class LocalRepository implements DataRepository {
   async deleteCustomer(id: string): Promise<void> {
     const db = await this.getDB();
     await db.delete('customers', id);
+  }
+
+  async listCustomerPhotos(customerId: string): Promise<CustomerPhoto[]> {
+    const c = await this.getCustomer(customerId);
+    return c?.skinPhotos || [];
+  }
+
+  async saveCustomerPhoto(customerId: string, photo: CustomerPhoto): Promise<void> {
+    const c = await this.getCustomer(customerId);
+    if (!c) return;
+    const photos = [...(c.skinPhotos || []).filter((p) => p.id !== photo.id), photo];
+    await this.saveCustomer({ ...c, skinPhotos: photos, updatedAt: new Date().toISOString() });
+  }
+
+  async deleteCustomerPhoto(customerId: string, photoId: string): Promise<void> {
+    const c = await this.getCustomer(customerId);
+    if (!c) return;
+    const photos = (c.skinPhotos || []).filter((p) => p.id !== photoId);
+    await this.saveCustomer({ ...c, skinPhotos: photos, updatedAt: new Date().toISOString() });
   }
 
   async listPackages(customerId?: string): Promise<CustomerPackage[]> {
