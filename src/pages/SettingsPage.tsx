@@ -25,6 +25,7 @@ import type {
   ServiceCategory,
   ServiceTemplate,
   Technician,
+  SpaProduct,
 } from '../types/models';
 import { CATEGORY_LABELS, formatVND, generateId } from '../utils/format';
 
@@ -33,9 +34,12 @@ export function SettingsPage() {
     repoMode,
     settings,
     services,
+    products,
     saveSettings,
     saveService,
     deleteService,
+    saveProduct,
+    deleteProduct,
     exportData,
     importData,
     logout,
@@ -70,6 +74,20 @@ export function SettingsPage() {
   const [newSrvCycle, setNewSrvCycle] = useState(14);
   const [newSrvSessions, setNewSrvSessions] = useState(6);
   const [newSrvPrice, setNewSrvPrice] = useState(2000000);
+  const [srvDescription, setSrvDescription] = useState('');
+  const [srvImage, setSrvImage] = useState('');
+  const [srvPriority, setSrvPriority] = useState(0);
+  const [srvPublished, setSrvPublished] = useState(false);
+  const [srvOffers, setSrvOffers] = useState('');
+  const [productName, setProductName] = useState('');
+  const [productCategory, setProductCategory] = useState('Chăm sóc da');
+  const [productDescription, setProductDescription] = useState('');
+  const [productPrice, setProductPrice] = useState(0);
+  const [productSize, setProductSize] = useState('');
+  const [productImage, setProductImage] = useState('');
+  const [productPriority, setProductPriority] = useState(0);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [productPublished, setProductPublished] = useState(true);
 
   // Technician form
   const [techName, setTechName] = useState('');
@@ -106,6 +124,7 @@ export function SettingsPage() {
     setNewSrvCycle(14);
     setNewSrvSessions(6);
     setNewSrvPrice(2000000);
+    setSrvDescription(''); setSrvImage(''); setSrvPriority(0); setSrvPublished(false); setSrvOffers('');
   };
 
   const handleStartEditService = (s: ServiceTemplate) => {
@@ -115,6 +134,8 @@ export function SettingsPage() {
     setNewSrvCycle(s.defaultCycleDays);
     setNewSrvSessions(s.defaultSessions);
     setNewSrvPrice(s.defaultPrice);
+    setSrvDescription(s.publicDescription || ''); setSrvImage(s.imageUrl || ''); setSrvPriority(s.displayPriority || 0); setSrvPublished(!!s.isPublished);
+    setSrvOffers((s.publicOffers || []).map(o => `${o.label || o.sessions},${o.sessions},${o.price}`).join('\n'));
   };
 
   const handleSaveServiceForm = async (e: FormEvent) => {
@@ -128,10 +149,23 @@ export function SettingsPage() {
       defaultSessions: Math.max(1, newSrvSessions),
       defaultPrice: Math.max(0, newSrvPrice),
       durationMinutes: 60,
+      publicDescription: srvDescription.trim() || undefined,
+      imageUrl: srvImage.trim() || undefined,
+      displayPriority: srvPriority,
+      isPublished: srvPublished,
+      publicOffers: srvOffers.split('\n').map(line => line.split(',')).filter(parts => parts.length >= 3).map(([label,sessions,price]) => ({ label: label.trim(), sessions: Number(sessions), price: Number(price) })).filter(o => o.sessions > 0 && o.price >= 0),
     });
     showToast(editingSrvId ? 'Đã cập nhật dịch vụ' : 'Đã thêm dịch vụ mới');
     resetServiceForm();
   };
+
+  const handleSaveProduct = async (e: FormEvent) => {
+    e.preventDefault(); if (!productName.trim()) return;
+    const value: SpaProduct = { id: editingProductId || generateId('prod'), name: productName.trim(), category: productCategory.trim() || 'Mỹ phẩm', description: productDescription.trim(), price: Math.max(0, productPrice), size: productSize.trim() || undefined, imageUrl: productImage.trim() || undefined, displayPriority: productPriority, isPublished: productPublished, updatedAt: new Date().toISOString() };
+    await saveProduct(value); setProductName(''); setProductDescription(''); setProductPrice(0); setProductSize(''); setProductImage(''); setProductPriority(0); setProductPublished(true); setEditingProductId(null); showToast(editingProductId ? 'Đã cập nhật sản phẩm' : 'Đã lưu sản phẩm');
+  };
+
+  const editProduct = (p: SpaProduct) => { setEditingProductId(p.id); setProductName(p.name); setProductCategory(p.category); setProductDescription(p.description); setProductPrice(p.price); setProductSize(p.size || ''); setProductImage(p.imageUrl || ''); setProductPriority(p.displayPriority); setProductPublished(p.isPublished); };
 
   const handleAddTechnician = async (e: FormEvent) => {
     e.preventDefault();
@@ -290,6 +324,10 @@ export function SettingsPage() {
               className="px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
             />
           </div>
+          <textarea value={srvDescription} onChange={(e) => setSrvDescription(e.target.value)} placeholder="Mô tả hiển thị trên website" rows={2} className="w-full px-3 py-2 rounded-xl border border-spa-border bg-white text-xs" />
+          <input value={srvImage} onChange={(e) => setSrvImage(e.target.value)} placeholder="URL ảnh dịch vụ" className="w-full px-3 py-2 rounded-xl border border-spa-border bg-white text-xs" />
+          <div className="grid grid-cols-2 gap-2 items-center"><label className="text-xs flex items-center gap-2"><input type="checkbox" checked={srvPublished} onChange={e=>setSrvPublished(e.target.checked)} className="accent-spa-rose"/> Hiển thị website</label><input type="number" value={srvPriority} onChange={e=>setSrvPriority(Number(e.target.value))} placeholder="Ưu tiên" className="px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"/></div>
+          <textarea value={srvOffers} onChange={e=>setSrvOffers(e.target.value)} placeholder={'Các gói giá, mỗi dòng: Tên gói,số buổi,giá\nVí dụ: Gói 5 buổi,5,2500000'} rows={3} className="w-full px-3 py-2 rounded-xl border border-spa-border bg-white text-xs" />
           <div className="flex items-center gap-2">
             <input
               type="number"
@@ -364,42 +402,6 @@ export function SettingsPage() {
               onChange={(e) => setSpaAddress(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-spa-border text-xs"
             />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-spa-muted mb-1">
-              Các khung giờ mặc định (cách nhau dấu phẩy)
-            </label>
-            <input
-              value={slotsText}
-              onChange={(e) => setSlotsText(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-spa-border text-xs"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 items-center">
-            <div>
-              <label className="block text-[11px] font-semibold text-spa-muted mb-1">
-                Sức chứa mặc định / ca
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={defaultCap}
-                onChange={(e) => setDefaultCap(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-xl border border-spa-border text-xs"
-              />
-            </div>
-            <label className="flex items-center gap-2 pt-4 text-xs text-spa-plum cursor-pointer">
-              <input
-                type="checkbox"
-                checked={holdPending}
-                onChange={(e) => setHoldPending(e.target.checked)}
-                className="w-4 h-4 accent-spa-rose"
-              />
-              <span>Giữ chỗ khi chờ duyệt</span>
-            </label>
           </div>
 
           <button
@@ -531,6 +533,22 @@ export function SettingsPage() {
             <Plus className="w-3.5 h-3.5" />
             <span>{editingSrvId ? 'Lưu cập nhật dịch vụ' : 'Thêm vào danh mục'}</span>
           </button>
+        </form>
+      </Card>
+
+      <Card className="space-y-3">
+        <div className="flex items-center gap-2"><Sparkles className="w-4 h-4 text-spa-rose"/><h2 className="text-sm font-bold text-spa-plum">Sản phẩm trên website ({products.length})</h2></div>
+        <p className="text-[11px] text-spa-muted">Dùng URL ảnh công khai (không tải ảnh cá nhân lên cơ sở dữ liệu).</p>
+        {products.map(p=><div key={p.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-spa-cream border border-spa-border text-xs"><div className="min-w-0"><b className="block truncate">{p.name}</b><span className="text-spa-muted">{p.category} · {formatVND(p.price)} · {p.isPublished?'Đang hiện':'Đã ẩn'}</span></div><div className="flex"><button type="button" onClick={()=>editProduct(p)} className="p-2 text-spa-plum" aria-label="Sửa sản phẩm"><Edit3 className="w-4 h-4"/></button><button type="button" onClick={async()=>{await deleteProduct(p.id);showToast('Đã xóa sản phẩm','info');}} className="p-2 text-red-500" aria-label="Xóa sản phẩm"><Trash2 className="w-4 h-4"/></button></div></div>)}
+        <form onSubmit={handleSaveProduct} className="space-y-2 p-3 rounded-xl bg-spa-rose-soft/50 border border-spa-border">
+          <input required value={productName} onChange={e=>setProductName(e.target.value)} placeholder="Tên sản phẩm" className="w-full px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"/>
+          <div className="grid grid-cols-2 gap-2"><input value={productCategory} onChange={e=>setProductCategory(e.target.value)} placeholder="Danh mục" className="px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"/><input value={productSize} onChange={e=>setProductSize(e.target.value)} placeholder="Dung tích / quy cách" className="px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"/></div>
+          <input type="number" min={0} required value={productPrice} onChange={e=>setProductPrice(Number(e.target.value))} placeholder="Giá bán" className="w-full px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"/>
+          <textarea value={productDescription} onChange={e=>setProductDescription(e.target.value)} placeholder="Mô tả và hướng dẫn" rows={3} className="w-full px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"/>
+          <div className="grid grid-cols-2 gap-2"><input value={productImage} onChange={e=>setProductImage(e.target.value)} placeholder="URL ảnh sản phẩm" className="px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"/><input type="number" value={productPriority} onChange={e=>setProductPriority(Number(e.target.value))} placeholder="Ưu tiên" className="px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"/></div>
+          <label className="text-xs flex items-center gap-2"><input type="checkbox" checked={productPublished} onChange={e=>setProductPublished(e.target.checked)} className="accent-spa-rose"/>Hiển thị trên website</label>
+          {editingProductId && <button type="button" onClick={()=>{setEditingProductId(null);setProductName('');setProductDescription('');setProductPrice(0);setProductSize('');setProductImage('');setProductPriority(0);setProductPublished(true);}} className="text-xs text-spa-muted">Hủy chỉnh sửa</button>}
+          <button className="w-full py-2 rounded-xl bg-spa-rose text-white text-xs font-semibold flex items-center justify-center gap-1"><Plus className="w-3.5 h-3.5"/>{editingProductId?'Lưu thay đổi':'Thêm sản phẩm'}</button>
         </form>
       </Card>
 

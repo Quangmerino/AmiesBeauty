@@ -23,6 +23,8 @@ import type {
   ServiceTemplate,
   SessionLog,
   SlotOverride,
+  SpaAppointment,
+  SpaProduct,
 } from '../../types/models';
 import { getFirebaseServices, hasFirebaseConfig } from '../firebase/config';
 import { DEFAULT_SERVICES, DEFAULT_SETTINGS } from './localRepository';
@@ -102,10 +104,15 @@ export class CloudRepository implements DataRepository {
 
   async saveService(service: ServiceTemplate): Promise<void> {
     await setDoc(doc(this.db, 'services', service.id), stripUndefined(service));
+    const { id, name, category, defaultPrice, defaultSessions, durationMinutes, publicDescription, imageUrl, displayPriority, publicOffers, isPublished } = service;
+    const ref = doc(this.db, 'publicCatalog', 'services', 'items', id);
+    if (isPublished) await setDoc(ref, stripUndefined({ id, name, category, defaultPrice, defaultSessions, durationMinutes, publicDescription, imageUrl, displayPriority, publicOffers }));
+    else await deleteDoc(ref);
   }
 
   async deleteService(id: string): Promise<void> {
     await deleteDoc(doc(this.db, 'services', id));
+    await deleteDoc(doc(this.db, 'publicCatalog', 'services', 'items', id));
   }
 
   async listCustomers(): Promise<Customer[]> {
@@ -290,6 +297,22 @@ export class CloudRepository implements DataRepository {
     await setDoc(doc(this.db, 'slotOverrides', override.id), stripUndefined(override));
   }
 
+  async listAppointments(): Promise<SpaAppointment[]> {
+    const snap = await getDocs(collection(this.db, 'appointments'));
+    return snap.docs.map((d) => d.data() as SpaAppointment).sort((a,b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+  }
+  async saveAppointment(value: SpaAppointment): Promise<void> { await setDoc(doc(this.db, 'appointments', value.id), stripUndefined(value)); }
+  async deleteAppointment(id: string): Promise<void> { await deleteDoc(doc(this.db, 'appointments', id)); }
+  async listProducts(): Promise<SpaProduct[]> { const snap = await getDocs(collection(this.db, 'products')); return snap.docs.map((d) => d.data() as SpaProduct); }
+  async saveProduct(value: SpaProduct): Promise<void> {
+    await setDoc(doc(this.db, 'products', value.id), stripUndefined(value));
+    const { id, name, category, description, price, size, imageUrl, displayPriority, isPublished } = value;
+    const ref = doc(this.db, 'publicCatalog', 'products', 'items', id);
+    if (isPublished) await setDoc(ref, stripUndefined({ id, name, category, description, price, size, imageUrl, displayPriority }));
+    else await deleteDoc(ref);
+  }
+  async deleteProduct(id: string): Promise<void> { await deleteDoc(doc(this.db, 'products', id)); await deleteDoc(doc(this.db, 'publicCatalog', 'products', 'items', id)); }
+
   async exportAll(): Promise<ExportDataPayload> {
     const [
       settings,
@@ -301,6 +324,8 @@ export class CloudRepository implements DataRepository {
       expenses,
       bookings,
       slotOverrides,
+      appointments,
+      products,
     ] = await Promise.all([
       this.getSettings(),
       this.listServices(),
@@ -311,6 +336,8 @@ export class CloudRepository implements DataRepository {
       this.listExpenses(),
       this.listBookings(),
       this.listSlotOverrides(),
+      this.listAppointments(),
+      this.listProducts(),
     ]);
 
     const customersWithPhotos = await Promise.all(
@@ -321,7 +348,7 @@ export class CloudRepository implements DataRepository {
     );
 
     return {
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       settings,
       services,
@@ -332,6 +359,8 @@ export class CloudRepository implements DataRepository {
       expenses,
       bookings,
       slotOverrides,
+      appointments,
+      products,
     };
   }
 
@@ -374,6 +403,8 @@ export class CloudRepository implements DataRepository {
     for (const o of payload.slotOverrides ?? []) {
       sets.push({ ref: doc(this.db, 'slotOverrides', o.id), data: stripUndefined(o) });
     }
+    for (const a of payload.appointments ?? []) sets.push({ ref: doc(this.db, 'appointments', a.id), data: stripUndefined(a) });
+    for (const p of payload.products ?? []) sets.push({ ref: doc(this.db, 'products', p.id), data: stripUndefined(p) });
 
     await commitSets(this.db, sets);
   }

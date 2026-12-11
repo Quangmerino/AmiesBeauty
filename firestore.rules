@@ -47,5 +47,19 @@ service cloud.firestore {
     match /slotOverrides/{overrideId} {
       allow read, write: if isAdmin();
     }
+
+    match /appointments/{appointmentId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /products/{productId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Public catalog projection contains only fields intentionally published by admins.
+    match /publicCatalog/{group}/items/{itemId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
   }
 }

@@ -15,6 +15,49 @@ export interface ServiceTemplate {
   defaultSessions: number;
   defaultPrice: number;
   durationMinutes: number;
+  publicDescription?: string;
+  imageUrl?: string;
+  displayPriority?: number;
+  isPublished?: boolean;
+  publicOffers?: { label: string; sessions: number; price: number; featured?: boolean }[];
+}
+
+export interface SpaProduct {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  price: number;
+  size?: string;
+  imageUrl?: string;
+  displayPriority: number;
+  isPublished: boolean;
+  updatedAt: string;
+}
+
+export interface SpaAppointment {
+  id: string;
+  title: string;
+  date: string;
+  time: string;
+  durationMinutes: number;
+  customerName?: string;
+  customerPhone?: string;
+  serviceName?: string;
+  note?: string;
+  status: 'planned' | 'completed' | 'cancelled';
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Legacy records remain in Firestore for historical reference. */
+export interface SlotOverride {
+  id: string;
+  date: string;
+  timeSlot: string;
+  maxCapacity: number;
+  isClosed: boolean;
+  reason?: string;
 }
 
 export interface Technician {
@@ -137,20 +180,12 @@ export interface Booking {
   updatedAt: string;
 }
 
-export interface SlotOverride {
-  id: string;
-  date: string;
-  timeSlot: string;
-  maxCapacity: number;
-  isClosed: boolean;
-  reason?: string;
-}
-
 export interface AppSettings {
   spaName: string;
   spaPhone: string;
   spaZaloPhone: string;
   spaAddress?: string;
+  /** Legacy booking configuration retained for older backups only. */
   defaultTimeSlots: string[];
   defaultSlotCapacity: number;
   holdSlotOnPending: boolean;
@@ -178,6 +213,8 @@ export interface ExportDataPayload {
   sessionLogs: SessionLog[];
   payments: PaymentRecord[];
   expenses?: ExpenseRecord[];
-  bookings: Booking[];
-  slotOverrides: SlotOverride[];
+  bookings?: Booking[];
+  slotOverrides?: SlotOverride[];
+  appointments?: SpaAppointment[];
+  products?: SpaProduct[];
 }

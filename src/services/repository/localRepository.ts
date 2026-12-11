@@ -11,6 +11,8 @@ import type {
   ServiceTemplate,
   SessionLog,
   SlotOverride,
+  SpaAppointment,
+  SpaProduct,
 } from '../../types/models';
 import type { DataRepository } from './types';
 
@@ -24,10 +26,12 @@ interface AmiesDB extends DBSchema {
   expenses: { key: string; value: ExpenseRecord; indexes: { by_date: string } };
   bookings: { key: string; value: Booking; indexes: { by_date: string } };
   slotOverrides: { key: string; value: SlotOverride; indexes: { by_date: string } };
+  appointments: { key: string; value: SpaAppointment; indexes: { by_date: string } };
+  products: { key: string; value: SpaProduct };
 }
 
 const DB_NAME = 'amies_spa_db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   spaName: 'Amies Spa & Beauty',
@@ -158,6 +162,11 @@ export class LocalRepository implements DataRepository {
             const sStore = db.createObjectStore('slotOverrides', { keyPath: 'id' });
             sStore.createIndex('by_date', 'date');
           }
+          if (!db.objectStoreNames.contains('appointments')) {
+            const aStore = db.createObjectStore('appointments', { keyPath: 'id' });
+            aStore.createIndex('by_date', 'date');
+          }
+          if (!db.objectStoreNames.contains('products')) db.createObjectStore('products', { keyPath: 'id' });
 
           // Clear legacy sample data from v1
           if (oldVersion > 0 && oldVersion < 2) {
@@ -397,6 +406,16 @@ export class LocalRepository implements DataRepository {
     await db.put('slotOverrides', override);
   }
 
+  async listAppointments(): Promise<SpaAppointment[]> {
+    const list = await (await this.getDB()).getAll('appointments');
+    return list.sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+  }
+  async saveAppointment(value: SpaAppointment): Promise<void> { await (await this.getDB()).put('appointments', value); }
+  async deleteAppointment(id: string): Promise<void> { await (await this.getDB()).delete('appointments', id); }
+  async listProducts(): Promise<SpaProduct[]> { return (await this.getDB()).getAll('products'); }
+  async saveProduct(value: SpaProduct): Promise<void> { await (await this.getDB()).put('products', value); }
+  async deleteProduct(id: string): Promise<void> { await (await this.getDB()).delete('products', id); }
+
   async exportAll(): Promise<ExportDataPayload> {
     const [
       settings,
@@ -408,6 +427,8 @@ export class LocalRepository implements DataRepository {
       expenses,
       bookings,
       slotOverrides,
+      appointments,
+      products,
     ] = await Promise.all([
       this.getSettings(),
       this.listServices(),
@@ -418,10 +439,12 @@ export class LocalRepository implements DataRepository {
       this.listExpenses(),
       this.listBookings(),
       this.listSlotOverrides(),
+      this.listAppointments(),
+      this.listProducts(),
     ]);
 
     return {
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       settings,
       services,
@@ -432,6 +455,8 @@ export class LocalRepository implements DataRepository {
       expenses,
       bookings,
       slotOverrides,
+      appointments,
+      products,
     };
   }
 
@@ -447,6 +472,8 @@ export class LocalRepository implements DataRepository {
       'expenses',
       'bookings',
       'slotOverrides',
+      'appointments',
+      'products',
     ] as const;
     const tx = db.transaction([...stores], 'readwrite');
     for (const s of stores) {
@@ -461,6 +488,8 @@ export class LocalRepository implements DataRepository {
     for (const exp of payload.expenses ?? []) await tx.objectStore('expenses').put(exp);
     for (const b of payload.bookings ?? []) await tx.objectStore('bookings').put(b);
     for (const o of payload.slotOverrides ?? []) await tx.objectStore('slotOverrides').put(o);
+    for (const a of payload.appointments ?? []) await tx.objectStore('appointments').put(a);
+    for (const p of payload.products ?? []) await tx.objectStore('products').put(p);
     await tx.done;
   }
 }
