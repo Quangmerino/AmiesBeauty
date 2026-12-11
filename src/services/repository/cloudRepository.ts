@@ -8,6 +8,7 @@ import {
   setDoc,
   where,
   writeBatch,
+  type DocumentReference,
   type Firestore,
 } from 'firebase/firestore';
 import type {
@@ -16,6 +17,7 @@ import type {
   Customer,
   CustomerPackage,
   CustomerPhoto,
+  ExpenseRecord,
   ExportDataPayload,
   PaymentRecord,
   ServiceTemplate,
@@ -23,7 +25,7 @@ import type {
   SlotOverride,
 } from '../../types/models';
 import { getFirebaseServices, hasFirebaseConfig } from '../firebase/config';
-import { DEFAULT_SETTINGS } from './localRepository';
+import { DEFAULT_SERVICES, DEFAULT_SETTINGS } from './localRepository';
 import type { DataRepository } from './types';
 
 export { hasFirebaseConfig as hasCloudConfig };
@@ -38,80 +40,30 @@ function stripUndefined<T extends object>(obj: T): Record<string, unknown> {
   return out;
 }
 
-const DEFAULT_SERVICES: ServiceTemplate[] = [
-  {
-    id: 'srv_triet_nach',
-    name: 'Triệt lông nách Diode Laser',
-    category: 'hair_removal',
-    defaultCycleDays: 25,
-    defaultSessions: 10,
-    defaultPrice: 1500000,
-    durationMinutes: 30,
-  },
-  {
-    id: 'srv_triet_chan',
-    name: 'Triệt lông tay/chân Diode Laser',
-    category: 'hair_removal',
-    defaultCycleDays: 30,
-    defaultSessions: 10,
-    defaultPrice: 3800000,
-    durationMinutes: 60,
-  },
-  {
-    id: 'srv_skincare_phuchoi',
-    name: 'Chăm sóc da chuyên sâu Phục hồi',
-    category: 'skincare',
-    defaultCycleDays: 14,
-    defaultSessions: 6,
-    defaultPrice: 2400000,
-    durationMinutes: 60,
-  },
-  {
-    id: 'srv_tri_mun',
-    name: 'Điều trị mụn chuẩn Y khoa',
-    category: 'acne_treatment',
-    defaultCycleDays: 7,
-    defaultSessions: 8,
-    defaultPrice: 3200000,
-    durationMinutes: 75,
-  },
-  {
-    id: 'srv_filler',
-    name: 'Tiêm Filler (Môi / Má / Cằm / Rãnh cười)',
-    category: 'filler_botox',
-    defaultCycleDays: 180,
-    defaultSessions: 1,
-    defaultPrice: 4500000,
-    durationMinutes: 45,
-  },
-  {
-    id: 'srv_botox',
-    name: 'Tiêm Botox (Xóa nhăn / Gọn hàm)',
-    category: 'filler_botox',
-    defaultCycleDays: 120,
-    defaultSessions: 1,
-    defaultPrice: 3500000,
-    durationMinutes: 30,
-  },
-  {
-    id: 'srv_nail_gel',
-    name: 'Làm móng Gel Design Hàn Quốc',
-    category: 'nail',
-    defaultCycleDays: 21,
-    defaultSessions: 1,
-    defaultPrice: 350000,
-    durationMinutes: 60,
-  },
-  {
-    id: 'srv_noi_mi',
-    name: 'Nối mi Classic / Volume tự nhiên',
-    category: 'lash',
-    defaultCycleDays: 21,
-    defaultSessions: 1,
-    defaultPrice: 400000,
-    durationMinutes: 60,
-  },
-];
+const BATCH_LIMIT = 400;
+
+async function commitDeletes(db: Firestore, refs: DocumentReference[]): Promise<void> {
+  for (let i = 0; i < refs.length; i += BATCH_LIMIT) {
+    const batch = writeBatch(db);
+    for (const ref of refs.slice(i, i + BATCH_LIMIT)) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+}
+
+async function commitSets(
+  db: Firestore,
+  items: { ref: DocumentReference; data: Record<string, unknown> }[]
+): Promise<void> {
+  for (let i = 0; i < items.length; i += BATCH_LIMIT) {
+    const batch = writeBatch(db);
+    for (const item of items.slice(i, i + BATCH_LIMIT)) {
+      batch.set(item.ref, item.data);
+    }
+    await batch.commit();
+  }
+}
 
 export class CloudRepository implements DataRepository {
   mode: 'cloud' = 'cloud';
@@ -173,26 +125,44 @@ export class CloudRepository implements DataRepository {
       doc(this.db, 'customers', customer.id),
       stripUndefined(lightweightCustomer)
     );
-    if (skinPhotos && skinPhotos.length > 0) {
-      const batch = writeBatch(this.db);
-      for (const photo of skinPhotos) {
-        batch.set(
-          doc(this.db, 'customers', customer.id, 'photos', photo.id),
-          stripUndefined(photo)
+    if (skinPhotos !== undefined) {
+      const existingSnap = await getDocs(collection(this.db, 'customers', customer.id, 'photos'));
+      const incomingIds = new Set(skinPhotos.map((p) => p.id));
+      const toDelete = existingSnap.docs
+        .filter((d) => !incomingIds.has(d.id))
+        .map((d) => d.ref);
+      if (toDelete.length > 0) {
+        await commitDeletes(this.db, toDelete);
+      }
+      if (skinPhotos.length > 0) {
+        await commitSets(
+          this.db,
+          skinPhotos.map((photo) => ({
+            ref: doc(this.db, 'customers', customer.id, 'photos', photo.id),
+            data: stripUndefined(photo),
+          }))
         );
       }
-      await batch.commit();
     }
   }
 
   async deleteCustomer(id: string): Promise<void> {
-    const photosSnap = await getDocs(collection(this.db, 'customers', id, 'photos'));
-    const batch = writeBatch(this.db);
-    for (const p of photosSnap.docs) {
-      batch.delete(p.ref);
-    }
-    batch.delete(doc(this.db, 'customers', id));
-    await batch.commit();
+    const [photosSnap, pkgsSnap, logsSnap, paysSnap] = await Promise.all([
+      getDocs(collection(this.db, 'customers', id, 'photos')),
+      getDocs(query(collection(this.db, 'packages'), where('customerId', '==', id))),
+      getDocs(query(collection(this.db, 'sessionLogs'), where('customerId', '==', id))),
+      getDocs(query(collection(this.db, 'payments'), where('customerId', '==', id))),
+    ]);
+
+    const refs: DocumentReference[] = [
+      ...photosSnap.docs.map((d) => d.ref),
+      ...pkgsSnap.docs.map((d) => d.ref),
+      ...logsSnap.docs.map((d) => d.ref),
+      ...paysSnap.docs.map((d) => d.ref),
+      doc(this.db, 'customers', id),
+    ];
+
+    await commitDeletes(this.db, refs);
   }
 
   async listCustomerPhotos(customerId: string): Promise<CustomerPhoto[]> {
@@ -224,7 +194,16 @@ export class CloudRepository implements DataRepository {
   }
 
   async deletePackage(id: string): Promise<void> {
-    await deleteDoc(doc(this.db, 'packages', id));
+    const [logsSnap, paysSnap] = await Promise.all([
+      getDocs(query(collection(this.db, 'sessionLogs'), where('packageId', '==', id))),
+      getDocs(query(collection(this.db, 'payments'), where('packageId', '==', id))),
+    ]);
+    const refs: DocumentReference[] = [
+      ...logsSnap.docs.map((d) => d.ref),
+      ...paysSnap.docs.map((d) => d.ref),
+      doc(this.db, 'packages', id),
+    ];
+    await commitDeletes(this.db, refs);
   }
 
   async listSessionLogs(customerId?: string, packageId?: string): Promise<SessionLog[]> {
@@ -243,6 +222,10 @@ export class CloudRepository implements DataRepository {
     await setDoc(doc(this.db, 'sessionLogs', log.id), stripUndefined(log));
   }
 
+  async deleteSessionLog(id: string): Promise<void> {
+    await deleteDoc(doc(this.db, 'sessionLogs', id));
+  }
+
   async listPayments(customerId?: string, packageId?: string): Promise<PaymentRecord[]> {
     const ref = collection(this.db, 'payments');
     const q = packageId
@@ -257,6 +240,24 @@ export class CloudRepository implements DataRepository {
 
   async savePayment(payment: PaymentRecord): Promise<void> {
     await setDoc(doc(this.db, 'payments', payment.id), stripUndefined(payment));
+  }
+
+  async deletePayment(id: string): Promise<void> {
+    await deleteDoc(doc(this.db, 'payments', id));
+  }
+
+  async listExpenses(): Promise<ExpenseRecord[]> {
+    const snap = await getDocs(collection(this.db, 'expenses'));
+    const list = snap.docs.map((d) => d.data() as ExpenseRecord);
+    return list.sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  async saveExpense(expense: ExpenseRecord): Promise<void> {
+    await setDoc(doc(this.db, 'expenses', expense.id), stripUndefined(expense));
+  }
+
+  async deleteExpense(id: string): Promise<void> {
+    await deleteDoc(doc(this.db, 'expenses', id));
   }
 
   async listBookings(date?: string): Promise<Booking[]> {
@@ -297,6 +298,7 @@ export class CloudRepository implements DataRepository {
       packages,
       sessionLogs,
       payments,
+      expenses,
       bookings,
       slotOverrides,
     ] = await Promise.all([
@@ -306,6 +308,7 @@ export class CloudRepository implements DataRepository {
       this.listPackages(),
       this.listSessionLogs(),
       this.listPayments(),
+      this.listExpenses(),
       this.listBookings(),
       this.listSlotOverrides(),
     ]);
@@ -318,7 +321,7 @@ export class CloudRepository implements DataRepository {
     );
 
     return {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       settings,
       services,
@@ -326,19 +329,52 @@ export class CloudRepository implements DataRepository {
       packages,
       sessionLogs,
       payments,
+      expenses,
       bookings,
       slotOverrides,
     };
   }
 
   async importAll(payload: ExportDataPayload): Promise<void> {
-    await this.saveSettings(payload.settings);
-    for (const s of payload.services ?? []) await this.saveService(s);
-    for (const c of payload.customers ?? []) await this.saveCustomer(c);
-    for (const p of payload.packages ?? []) await this.savePackage(p);
-    for (const l of payload.sessionLogs ?? []) await this.saveSessionLog(l);
-    for (const pay of payload.payments ?? []) await this.savePayment(pay);
-    for (const b of payload.bookings ?? []) await this.saveBooking(b);
-    for (const o of payload.slotOverrides ?? []) await this.saveSlotOverride(o);
+    const sets: { ref: DocumentReference; data: Record<string, unknown> }[] = [
+      {
+        ref: doc(this.db, 'settings', 'main'),
+        data: stripUndefined({ ...DEFAULT_SETTINGS, ...payload.settings }),
+      },
+    ];
+
+    for (const s of payload.services ?? []) {
+      sets.push({ ref: doc(this.db, 'services', s.id), data: stripUndefined(s) });
+    }
+    for (const c of payload.customers ?? []) {
+      const { skinPhotos, ...light } = c;
+      sets.push({ ref: doc(this.db, 'customers', c.id), data: stripUndefined(light) });
+      for (const photo of skinPhotos ?? []) {
+        sets.push({
+          ref: doc(this.db, 'customers', c.id, 'photos', photo.id),
+          data: stripUndefined(photo),
+        });
+      }
+    }
+    for (const p of payload.packages ?? []) {
+      sets.push({ ref: doc(this.db, 'packages', p.id), data: stripUndefined(p) });
+    }
+    for (const l of payload.sessionLogs ?? []) {
+      sets.push({ ref: doc(this.db, 'sessionLogs', l.id), data: stripUndefined(l) });
+    }
+    for (const pay of payload.payments ?? []) {
+      sets.push({ ref: doc(this.db, 'payments', pay.id), data: stripUndefined(pay) });
+    }
+    for (const exp of payload.expenses ?? []) {
+      sets.push({ ref: doc(this.db, 'expenses', exp.id), data: stripUndefined(exp) });
+    }
+    for (const b of payload.bookings ?? []) {
+      sets.push({ ref: doc(this.db, 'bookings', b.id), data: stripUndefined(b) });
+    }
+    for (const o of payload.slotOverrides ?? []) {
+      sets.push({ ref: doc(this.db, 'slotOverrides', o.id), data: stripUndefined(o) });
+    }
+
+    await commitSets(this.db, sets);
   }
 }

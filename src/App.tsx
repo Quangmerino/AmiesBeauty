@@ -4,8 +4,10 @@ import { ToastProvider } from './components/ui/Toast';
 import { AuthGuard } from './components/layout/AuthGuard';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { BookingAdminPage } from './pages/BookingAdminPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { CustomerDetailPage } from './pages/CustomerDetailPage';
+import { FinancePage } from './pages/FinancePage';
 import { NewsPage } from './pages/NewsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
@@ -19,8 +21,10 @@ export function App() {
 
             <Route element={<AuthGuard />}>
               <Route path="/" element={<DashboardPage />} />
+              <Route path="/bookings" element={<BookingAdminPage />} />
               <Route path="/customers" element={<CustomersPage />} />
               <Route path="/customers/:id" element={<CustomerDetailPage />} />
+              <Route path="/finance" element={<FinancePage />} />
               <Route path="/news" element={<NewsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
             </Route>

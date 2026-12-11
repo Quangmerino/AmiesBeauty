@@ -1,6 +1,11 @@
 import { format, parseISO, differenceInCalendarDays, addDays } from 'date-fns';
 import { vi } from 'date-fns/locale';
-import type { ServiceCategory, BookingStatus } from '../types/models';
+import type {
+  ServiceCategory,
+  BookingStatus,
+  ExpenseCategory,
+  PaymentType,
+} from '../types/models';
 
 export function formatVND(amount: number): string {
   return new Intl.NumberFormat('vi-VN', {
@@ -78,6 +83,27 @@ export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
   completed: 'Hoàn thành',
   cancelled: 'Đã hủy',
   no_show: 'Không đến',
+};
+
+export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
+  supplies: 'Mỹ phẩm & Vật tư',
+  rent: 'Mặt bằng',
+  utilities: 'Điện / Nước / Net',
+  salary: 'Lương & Hoa hồng',
+  marketing: 'Quảng cáo & Ưu đãi',
+  other: 'Chi phí khác',
+};
+
+export const PAYMENT_TYPE_LABELS: Record<PaymentType, string> = {
+  package: 'Gói liệu trình',
+  single_service: 'Dịch vụ lẻ',
+  product: 'Mỹ phẩm mang về',
+};
+
+export const PHOTO_TAG_LABELS: Record<'before' | 'after' | 'progress', string> = {
+  before: 'Trước điều trị',
+  progress: 'Trong liệu trình',
+  after: 'Sau điều trị',
 };
 
 export const SKIN_CONDITION_PRESETS = [

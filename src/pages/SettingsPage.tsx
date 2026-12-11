@@ -1,27 +1,30 @@
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  CreditCard,
   Download,
   Upload,
   Plus,
   Trash2,
-  Phone,
   LogOut,
   Database,
   Clock,
   Sparkles,
+  Edit3,
+  Users,
+  Newspaper,
+  ChevronRight,
+  X,
 } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
-import { PaymentModal } from '../components/customer/PaymentModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
 import type {
-  CustomerPackage,
   ExportDataPayload,
   ServiceCategory,
+  ServiceTemplate,
+  Technician,
 } from '../types/models';
 import { CATEGORY_LABELS, formatVND, generateId } from '../utils/format';
 
@@ -30,12 +33,9 @@ export function SettingsPage() {
     repoMode,
     settings,
     services,
-    customers,
-    packages,
     saveSettings,
     saveService,
     deleteService,
-    recordPayment,
     exportData,
     importData,
     logout,
@@ -52,30 +52,31 @@ export function SettingsPage() {
   const [defaultCap, setDefaultCap] = useState(settings.defaultSlotCapacity);
   const [holdPending, setHoldPending] = useState(settings.holdSlotOnPending);
 
+  // Sync local form whenever settings change (e.g., after JSON import or cloud load)
+  useEffect(() => {
+    setSpaName(settings.spaName);
+    setSpaPhone(settings.spaPhone);
+    setSpaZaloPhone(settings.spaZaloPhone);
+    setSpaAddress(settings.spaAddress || '');
+    setSlotsText(settings.defaultTimeSlots.join(', '));
+    setDefaultCap(settings.defaultSlotCapacity);
+    setHoldPending(settings.holdSlotOnPending);
+  }, [settings]);
+
+  // Service form (add or edit)
+  const [editingSrvId, setEditingSrvId] = useState<string | null>(null);
   const [newSrvName, setNewSrvName] = useState('');
   const [newSrvCat, setNewSrvCat] = useState<ServiceCategory>('skincare');
   const [newSrvCycle, setNewSrvCycle] = useState(14);
   const [newSrvSessions, setNewSrvSessions] = useState(6);
   const [newSrvPrice, setNewSrvPrice] = useState(2000000);
 
-  const [paymentPkg, setPaymentPkg] = useState<CustomerPackage | null>(null);
+  // Technician form
+  const [techName, setTechName] = useState('');
+  const [techRole, setTechRole] = useState('KTV Chăm sóc da');
+  const [techCommission, setTechCommission] = useState(50000);
 
-  const debtList = useMemo(() => {
-    const custMap = new Map(customers.map((c) => [c.id, c]));
-    return packages
-      .map((pkg) => ({
-        pkg,
-        customer: custMap.get(pkg.customerId),
-        debt: Math.max(0, pkg.totalPrice - pkg.paidAmount),
-      }))
-      .filter((x) => x.debt > 0 && x.customer)
-      .sort((a, b) => b.debt - a.debt);
-  }, [packages, customers]);
-
-  const totalDebt = useMemo(
-    () => debtList.reduce((s, item) => s + item.debt, 0),
-    [debtList]
-  );
+  const technicians = settings.technicians || [];
 
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
@@ -85,6 +86,7 @@ export function SettingsPage() {
       .filter((s) => /^\d{2}:\d{2}$/.test(s));
 
     await saveSettings({
+      ...settings,
       spaName: spaName.trim() || 'Amies Spa & Beauty',
       spaPhone: spaPhone.trim(),
       spaZaloPhone: spaZaloPhone.trim() || spaPhone.trim(),
@@ -97,11 +99,29 @@ export function SettingsPage() {
     showToast('Đã lưu cài đặt Spa');
   };
 
-  const handleAddService = async (e: FormEvent) => {
+  const resetServiceForm = () => {
+    setEditingSrvId(null);
+    setNewSrvName('');
+    setNewSrvCat('skincare');
+    setNewSrvCycle(14);
+    setNewSrvSessions(6);
+    setNewSrvPrice(2000000);
+  };
+
+  const handleStartEditService = (s: ServiceTemplate) => {
+    setEditingSrvId(s.id);
+    setNewSrvName(s.name);
+    setNewSrvCat(s.category);
+    setNewSrvCycle(s.defaultCycleDays);
+    setNewSrvSessions(s.defaultSessions);
+    setNewSrvPrice(s.defaultPrice);
+  };
+
+  const handleSaveServiceForm = async (e: FormEvent) => {
     e.preventDefault();
     if (!newSrvName.trim()) return;
     await saveService({
-      id: generateId('srv'),
+      id: editingSrvId || generateId('srv'),
       name: newSrvName.trim(),
       category: newSrvCat,
       defaultCycleDays: Math.max(1, newSrvCycle),
@@ -109,8 +129,39 @@ export function SettingsPage() {
       defaultPrice: Math.max(0, newSrvPrice),
       durationMinutes: 60,
     });
-    setNewSrvName('');
-    showToast('Đã thêm dịch vụ mới');
+    showToast(editingSrvId ? 'Đã cập nhật dịch vụ' : 'Đã thêm dịch vụ mới');
+    resetServiceForm();
+  };
+
+  const handleAddTechnician = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!techName.trim()) return;
+    const nextTech: Technician = {
+      id: generateId('tech'),
+      name: techName.trim(),
+      role: techRole.trim() || undefined,
+      commissionPerSession: Math.max(0, techCommission),
+      active: true,
+    };
+    await saveSettings({
+      ...settings,
+      technicians: [...technicians, nextTech],
+    });
+    setTechName('');
+    showToast(`Đã thêm KTV ${nextTech.name}`);
+  };
+
+  const handleToggleTechnician = async (id: string) => {
+    const next = technicians.map((t) =>
+      t.id === id ? { ...t, active: !t.active } : t
+    );
+    await saveSettings({ ...settings, technicians: next });
+  };
+
+  const handleDeleteTechnician = async (id: string) => {
+    const next = technicians.filter((t) => t.id !== id);
+    await saveSettings({ ...settings, technicians: next });
+    showToast('Đã xóa KTV', 'info');
   };
 
   const handleExport = async () => {
@@ -148,66 +199,116 @@ export function SettingsPage() {
   };
 
   return (
-    <MobileShell title="Cài đặt & Công nợ" subtitle={settings.spaName}>
-      {/* Debt Overview */}
-      <Card className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-red-500" />
-            <h2 className="text-sm font-bold text-spa-plum">
-              Công nợ chưa thu ({debtList.length})
-            </h2>
+    <MobileShell title="Cài đặt Spa" subtitle={settings.spaName}>
+      {/* Quick Shortcut to Industry News */}
+      <Card
+        onClick={() => navigate('/news')}
+        className="flex items-center justify-between gap-3 bg-gradient-to-r from-spa-rose-soft/60 to-white"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-spa-rose/15 text-spa-rose-deep flex items-center justify-center shrink-0">
+            <Newspaper className="w-5 h-5" />
           </div>
-          <Badge variant={totalDebt > 0 ? 'danger' : 'success'}>
-            {formatVND(totalDebt)}
-          </Badge>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-spa-plum">Tin tức chuyên ngành</p>
+            <p className="text-[11px] text-spa-muted truncate">
+              Kiến thức da liễu, xu hướng Nail & Mi mới nhất
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="w-4 h-4 text-spa-muted shrink-0" />
+      </Card>
+
+      {/* Technicians (KTV) Management */}
+      <Card className="space-y-3">
+        <div className="flex items-center gap-2">
+          <Users className="w-4 h-4 text-spa-rose" />
+          <h2 className="text-sm font-bold text-spa-plum">
+            Đội ngũ Kỹ thuật viên ({technicians.length})
+          </h2>
         </div>
 
-        {debtList.length === 0 ? (
-          <p className="text-xs text-emerald-700 bg-emerald-50 p-3 rounded-xl">
-            Hiện tại không có khách hàng nào còn công nợ.
-          </p>
-        ) : (
+        {technicians.length > 0 && (
           <div className="space-y-2">
-            {debtList.map(({ pkg, customer, debt }) => (
+            {technicians.map((t) => (
               <div
-                key={pkg.id}
-                className="p-3 rounded-xl bg-spa-cream border border-spa-border flex items-center justify-between gap-2"
+                key={t.id}
+                className="p-2.5 rounded-xl bg-spa-cream border border-spa-border flex items-center justify-between gap-2 text-xs"
               >
-                <div
-                  onClick={() => customer && navigate(`/customers/${customer.id}`)}
-                  className="min-w-0 cursor-pointer"
-                >
-                  <p className="text-xs font-bold text-spa-plum truncate">
-                    {customer?.fullName}
-                  </p>
-                  <p className="text-[11px] text-spa-muted truncate">{pkg.serviceName}</p>
-                  <p className="text-xs font-bold text-red-600 mt-0.5">
-                    Nợ: {formatVND(debt)}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <p className="font-semibold text-spa-plum truncate">{t.name}</p>
+                    <Badge variant={t.active ? 'success' : 'neutral'}>
+                      {t.active ? 'Đang làm' : 'Tạm nghỉ'}
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-spa-muted">
+                    {t.role || 'Kỹ thuật viên'}
+                    {t.commissionPerSession
+                      ? ` • Tour: ${formatVND(t.commissionPerSession)}/buổi`
+                      : ''}
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {customer && (
-                    <a
-                      href={`tel:${customer.phone}`}
-                      className="p-2 rounded-xl bg-white border border-spa-border text-emerald-700"
-                      aria-label="Gọi khách"
-                    >
-                      <Phone className="w-3.5 h-3.5" />
-                    </a>
-                  )}
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setPaymentPkg(pkg)}
-                    className="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                    onClick={() => handleToggleTechnician(t.id)}
+                    className="px-2 py-1 rounded-lg bg-white border border-spa-border text-[11px] font-medium text-spa-plum"
                   >
-                    Thu nợ
+                    {t.active ? 'Ẩn' : 'Bật'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTechnician(t.id)}
+                    className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg"
+                    aria-label="Xóa KTV"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
             ))}
           </div>
         )}
+
+        <form
+          onSubmit={handleAddTechnician}
+          className="p-3 rounded-xl bg-spa-rose-soft/50 border border-spa-border space-y-2"
+        >
+          <p className="text-xs font-bold text-spa-plum">Thêm Kỹ thuật viên mới</p>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              value={techName}
+              onChange={(e) => setTechName(e.target.value)}
+              placeholder="Tên KTV (VD: KTV Lan)"
+              className="px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
+            />
+            <input
+              value={techRole}
+              onChange={(e) => setTechRole(e.target.value)}
+              placeholder="Chuyên môn..."
+              className="px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={0}
+              step={10000}
+              value={techCommission}
+              onChange={(e) => setTechCommission(Number(e.target.value))}
+              placeholder="Tiền tour / buổi (VNĐ)"
+              className="flex-1 px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
+            />
+            <button
+              type="submit"
+              className="px-3.5 py-2 rounded-xl bg-spa-rose text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Thêm KTV</span>
+            </button>
+          </div>
+        </form>
       </Card>
 
       {/* Spa & Slot Settings */}
@@ -244,7 +345,7 @@ export function SettingsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-spa-muted mb-1">
-                SĐT Zalo nhận đặt lịch
+                SĐT Zalo Spa
               </label>
               <input
                 value={spaZaloPhone}
@@ -332,26 +433,51 @@ export function SettingsPage() {
                   {s.defaultCycleDays} ngày • {formatVND(s.defaultPrice)}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await deleteService(s.id);
-                  showToast('Đã xóa dịch vụ', 'info');
-                }}
-                className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg shrink-0"
-                aria-label="Xóa dịch vụ"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleStartEditService(s)}
+                  className="p-1.5 text-spa-plum hover:bg-white rounded-lg"
+                  aria-label="Sửa dịch vụ"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteService(s.id);
+                    if (editingSrvId === s.id) resetServiceForm();
+                    showToast('Đã xóa dịch vụ', 'info');
+                  }}
+                  className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg"
+                  aria-label="Xóa dịch vụ"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           ))}
         </div>
 
         <form
-          onSubmit={handleAddService}
+          onSubmit={handleSaveServiceForm}
           className="p-3 rounded-xl bg-spa-rose-soft/50 border border-spa-border space-y-2"
         >
-          <p className="text-xs font-bold text-spa-plum">Thêm dịch vụ mẫu mới</p>
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-bold text-spa-plum">
+              {editingSrvId ? 'Chỉnh sửa dịch vụ mẫu' : 'Thêm dịch vụ mẫu mới'}
+            </p>
+            {editingSrvId && (
+              <button
+                type="button"
+                onClick={resetServiceForm}
+                className="text-[11px] text-spa-muted inline-flex items-center gap-0.5"
+              >
+                <X className="w-3 h-3" />
+                <span>Hủy sửa</span>
+              </button>
+            )}
+          </div>
           <input
             value={newSrvName}
             onChange={(e) => setNewSrvName(e.target.value)}
@@ -403,7 +529,7 @@ export function SettingsPage() {
             className="w-full py-2 rounded-xl bg-spa-rose text-white text-xs font-semibold flex items-center justify-center gap-1"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Thêm vào danh mục</span>
+            <span>{editingSrvId ? 'Lưu cập nhật dịch vụ' : 'Thêm vào danh mục'}</span>
           </button>
         </form>
       </Card>
@@ -473,16 +599,6 @@ export function SettingsPage() {
         <LogOut className="w-4 h-4" />
         <span>Khóa / Đăng xuất cổng quản trị</span>
       </button>
-
-      <PaymentModal
-        open={Boolean(paymentPkg)}
-        onClose={() => setPaymentPkg(null)}
-        pkg={paymentPkg}
-        onConfirm={async (input) => {
-          await recordPayment(input);
-          showToast('Đã ghi nhận thu nợ');
-        }}
-      />
     </MobileShell>
   );
 }

@@ -2,13 +2,17 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
+  CalendarClock,
   CalendarPlus,
+  Check,
+  Clock,
   CreditCard,
+  Gift,
   MessageCircle,
   Phone,
   Sparkles,
+  TrendingUp,
   Users,
-  Layers,
 } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
@@ -16,47 +20,96 @@ import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
-import { buildReminders, type ReminderGroup, type ReminderItem } from '../services/reminderService';
-import { openZaloWithReminder } from '../services/zaloService';
+import {
+  buildBirthdayReminders,
+  buildReminders,
+  type ReminderGroup,
+  type ReminderItem,
+} from '../services/reminderService';
+import { openZaloWithBirthday, openZaloWithReminder } from '../services/zaloService';
 import { downloadIcsEvent } from '../services/icsService';
 import { notificationService } from '../services/notificationService';
-import { formatDateVN, formatShortVND } from '../utils/format';
+import { addDaysISO, formatDateVN, formatShortVND, todayISO } from '../utils/format';
 
 export function DashboardPage() {
-  const { settings, customers, packages, bookings } = useApp();
+  const {
+    settings,
+    customers,
+    packages,
+    payments,
+    bookings,
+    todayBookingsCount,
+    markPackageReminded,
+  } = useApp();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
+  const [showReminded, setShowReminded] = useState(false);
   const [notifStatus, setNotifStatus] = useState<string>(() =>
     notificationService.isSupported() ? Notification.permission : 'unsupported'
   );
 
+  const today = todayISO();
+
+  const validCustomerIds = useMemo(
+    () => new Set(customers.map((c) => c.id)),
+    [customers]
+  );
+
+  const validPackages = useMemo(
+    () => packages.filter((p) => validCustomerIds.has(p.customerId)),
+    [packages, validCustomerIds]
+  );
+
   const activePackagesCount = useMemo(
-    () => packages.filter((p) => p.status === 'active').length,
-    [packages]
+    () => validPackages.filter((p) => p.status === 'active').length,
+    [validPackages]
   );
 
   const totalDebt = useMemo(
     () =>
-      packages.reduce(
+      validPackages.reduce(
         (sum, p) => sum + Math.max(0, p.totalPrice - p.paidAmount),
         0
       ),
-    [packages]
+    [validPackages]
   );
 
-  const reminders = useMemo(
-    () => buildReminders(customers, packages, bookings),
-    [customers, packages, bookings]
+  const todayIncome = useMemo(
+    () =>
+      payments
+        .filter((p) => p.paidAt === today)
+        .reduce((sum, p) => sum + p.amount, 0),
+    [payments, today]
+  );
+
+  const allReminders = useMemo(
+    () => buildReminders(customers, validPackages, bookings),
+    [customers, validPackages, bookings]
+  );
+
+  const visibleReminders = useMemo(
+    () => (showReminded ? allReminders : allReminders.filter((r) => !r.remindedToday)),
+    [allReminders, showReminded]
+  );
+
+  const remindedTodayCount = useMemo(
+    () => allReminders.filter((r) => r.remindedToday).length,
+    [allReminders]
   );
 
   const grouped = useMemo(() => {
     return {
-      overdue: reminders.filter((r) => r.group === 'overdue'),
-      today: reminders.filter((r) => r.group === 'today'),
-      upcoming: reminders.filter((r) => r.group === 'upcoming'),
+      overdue: visibleReminders.filter((r) => r.group === 'overdue'),
+      today: visibleReminders.filter((r) => r.group === 'today'),
+      upcoming: visibleReminders.filter((r) => r.group === 'upcoming'),
     };
-  }, [reminders]);
+  }, [visibleReminders]);
+
+  const birthdays = useMemo(
+    () => buildBirthdayReminders(customers, 14),
+    [customers]
+  );
 
   const handleEnableNotifications = async () => {
     const res = await notificationService.requestPermission();
@@ -64,7 +117,7 @@ export function DashboardPage() {
     if (res === 'granted') {
       await notificationService.send({
         title: `${settings.spaName} — Nhắc việc hôm nay`,
-        body: `Có ${reminders.length} khách cần nhắc lịch chăm sóc.`,
+        body: `Có ${visibleReminders.length} khách cần nhắc lịch chăm sóc.`,
         tag: 'amies-daily-summary',
       });
       showToast('Đã bật thông báo trình duyệt');
@@ -82,9 +135,21 @@ export function DashboardPage() {
       remainingSessions: item.remainingSessions,
       dueDate: item.dueDate,
     });
+    await markPackageReminded(item.pkg.id);
     if (copied) {
-      showToast('Đã copy tin nhắn nhắc lịch & mở Zalo');
+      showToast('Đã copy tin nhắn, đánh dấu đã nhắc & mở Zalo');
     }
+  };
+
+  const handleMarkReminded = async (item: ReminderItem) => {
+    await markPackageReminded(item.pkg.id);
+    showToast(`Đã đánh dấu đã nhắc ${item.customer.fullName}`);
+  };
+
+  const handleSnooze3Days = async (item: ReminderItem) => {
+    const nextDate = addDaysISO(today, 3);
+    await markPackageReminded(item.pkg.id, nextDate);
+    showToast(`Đã dời lịch nhắc sang ${formatDateVN(nextDate)}`);
   };
 
   const handleDownloadIcs = (item: ReminderItem) => {
@@ -98,6 +163,17 @@ export function DashboardPage() {
       durationMinutes: 60,
     });
     showToast('Đã tải file lịch .ics');
+  };
+
+  const handleBirthdayZalo = async (fullName: string, phone: string) => {
+    const copied = await openZaloWithBirthday({
+      spaName: settings.spaName,
+      customerName: fullName,
+      phone,
+    });
+    if (copied) {
+      showToast('Đã copy lời chúc sinh nhật & mở Zalo');
+    }
   };
 
   const renderGroup = (
@@ -118,15 +194,21 @@ export function DashboardPage() {
           <Badge variant={badgeVariant}>{items.length} khách</Badge>
         </div>
         {items.map((item) => (
-          <Card key={item.id} className="space-y-2.5">
+          <Card
+            key={item.id}
+            className={`space-y-2.5 ${item.remindedToday ? 'opacity-70' : ''}`}
+          >
             <div
               onClick={() => navigate(`/customers/${item.customer.id}`)}
               className="flex items-start justify-between gap-2 cursor-pointer"
             >
               <div className="min-w-0">
-                <h4 className="text-sm font-bold text-spa-plum truncate">
-                  {item.customer.fullName}
-                </h4>
+                <div className="flex items-center gap-1.5">
+                  <h4 className="text-sm font-bold text-spa-plum truncate">
+                    {item.customer.fullName}
+                  </h4>
+                  {item.remindedToday && <Badge variant="success">Đã nhắc</Badge>}
+                </div>
                 <p className="text-xs text-spa-muted truncate">
                   {item.pkg.serviceName} • Còn{' '}
                   <strong className="text-spa-rose-deep">
@@ -145,9 +227,12 @@ export function DashboardPage() {
 
             <div className="flex items-center justify-between text-[11px] text-spa-muted">
               <span>Ngày dự kiến: {formatDateVN(item.dueDate)}</span>
+              {item.hasConfirmedBookingOnDueDate && (
+                <span className="text-emerald-700 font-semibold">Đã có lịch hẹn</span>
+              )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-spa-border/70">
+            <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-spa-border/70">
               <a
                 href={`tel:${item.customer.phone}`}
                 className="py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold flex items-center justify-center gap-1"
@@ -172,6 +257,27 @@ export function DashboardPage() {
                 <span>Lịch .ics</span>
               </button>
             </div>
+
+            {!item.remindedToday && (
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleMarkReminded(item)}
+                  className="py-1.5 rounded-xl bg-spa-cream border border-spa-border text-spa-plum text-[11px] font-semibold flex items-center justify-center gap-1"
+                >
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Đánh dấu đã nhắc</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSnooze3Days(item)}
+                  className="py-1.5 rounded-xl bg-spa-cream border border-spa-border text-spa-muted text-[11px] font-semibold flex items-center justify-center gap-1"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Hẹn lại +3 ngày</span>
+                </button>
+              </div>
+            )}
           </Card>
         ))}
       </div>
@@ -179,41 +285,43 @@ export function DashboardPage() {
   };
 
   return (
-    <MobileShell title={settings.spaName} subtitle="Tổng quan & Nhắc lịch hôm nay">
+    <MobileShell title={settings.spaName} subtitle="Tổng quan vận hành hôm nay">
       {/* KPI Grid */}
       <div className="grid grid-cols-2 gap-3">
+        <Card onClick={() => navigate('/bookings')} className="space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-spa-muted">Lịch hẹn hôm nay</span>
+            <CalendarClock className="w-4 h-4 text-spa-rose" />
+          </div>
+          <p className="text-2xl font-bold text-spa-plum">{todayBookingsCount}</p>
+          <p className="text-[11px] text-spa-rose-deep font-medium">
+            Xem lịch theo khung giờ →
+          </p>
+        </Card>
+
+        <Card onClick={() => navigate('/finance')} className="space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-spa-muted">Thu hôm nay</span>
+            <TrendingUp className="w-4 h-4 text-emerald-600" />
+          </div>
+          <p className="text-xl font-bold text-emerald-700">
+            {formatShortVND(todayIncome)}
+          </p>
+          <p className="text-[11px] text-spa-muted">Xem báo cáo thu chi →</p>
+        </Card>
+
         <Card onClick={() => navigate('/customers')} className="space-y-1">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-spa-muted">Khách hàng</span>
             <Users className="w-4 h-4 text-spa-rose" />
           </div>
           <p className="text-2xl font-bold text-spa-plum">{customers.length}</p>
-          <p className="text-[11px] text-spa-rose-deep font-medium">
-            Xem hồ sơ & bệnh án →
-          </p>
-        </Card>
-
-        <Card onClick={() => navigate('/customers')} className="space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-spa-muted">Gói đang chạy</span>
-            <Layers className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="text-2xl font-bold text-spa-plum">{activePackagesCount}</p>
-          <p className="text-[11px] text-spa-muted">Đang theo dõi liệu trình</p>
-        </Card>
-
-        <Card className="space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-spa-muted">Cần nhắc lịch</span>
-            <Bell className="w-4 h-4 text-amber-500" />
-          </div>
-          <p className="text-2xl font-bold text-spa-plum">{reminders.length}</p>
           <p className="text-[11px] text-spa-muted">
-            {grouped.overdue.length} quá hạn • {grouped.today.length} hôm nay
+            {activePackagesCount} gói đang chạy
           </p>
         </Card>
 
-        <Card onClick={() => navigate('/settings')} className="space-y-1">
+        <Card onClick={() => navigate('/finance')} className="space-y-1">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-spa-muted">Tổng công nợ</span>
             <CreditCard className="w-4 h-4 text-red-500" />
@@ -221,7 +329,7 @@ export function DashboardPage() {
           <p className="text-xl font-bold text-red-600">
             {formatShortVND(totalDebt)}
           </p>
-          <p className="text-[11px] text-spa-muted">Xem danh sách nợ →</p>
+          <p className="text-[11px] text-spa-muted">Quản lý & thu nợ →</p>
         </Card>
       </div>
 
@@ -244,18 +352,83 @@ export function DashboardPage() {
         </Card>
       )}
 
+      {/* Upcoming Birthdays */}
+      {birthdays.length > 0 && (
+        <Card className="space-y-2.5 bg-gradient-to-br from-rose-50/70 to-amber-50/50 border-rose-200/70">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <Gift className="w-4 h-4 text-spa-rose-deep" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-spa-plum">
+                Sinh nhật sắp tới ({birthdays.length})
+              </h2>
+            </div>
+            <Badge variant="rose">Trong 14 ngày</Badge>
+          </div>
+          <div className="space-y-2">
+            {birthdays.map(({ customer, daysUntil, dayMonthLabel }) => (
+              <div
+                key={customer.id}
+                className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/90 border border-spa-border"
+              >
+                <div
+                  onClick={() => navigate(`/customers/${customer.id}`)}
+                  className="min-w-0 cursor-pointer"
+                >
+                  <p className="text-xs font-bold text-spa-plum truncate">
+                    {customer.fullName}
+                  </p>
+                  <p className="text-[11px] text-spa-muted">
+                    Ngày {dayMonthLabel} •{' '}
+                    <strong className="text-spa-rose-deep">
+                      {daysUntil === 0 ? 'Hôm nay!' : `Còn ${daysUntil} ngày`}
+                    </strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleBirthdayZalo(customer.fullName, customer.phone)}
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-semibold"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Chúc Zalo</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {/* Reminders List */}
       <div className="space-y-4">
         <div className="flex items-center justify-between px-1">
-          <h2 className="text-sm font-bold text-spa-plum">Cần nhắc hôm nay</h2>
-          <span className="text-[11px] text-spa-muted">Theo chu kỳ liệu trình</span>
+          <div>
+            <h2 className="text-sm font-bold text-spa-plum">
+              Cần nhắc hôm nay ({visibleReminders.length})
+            </h2>
+            <span className="text-[11px] text-spa-muted">Theo chu kỳ liệu trình</span>
+          </div>
+          {remindedTodayCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowReminded((v) => !v)}
+              className="text-[11px] font-semibold text-spa-rose-deep hover:underline"
+            >
+              {showReminded
+                ? 'Ẩn khách đã nhắc'
+                : `Hiện ${remindedTodayCount} đã nhắc`}
+            </button>
+          )}
         </div>
 
-        {reminders.length === 0 ? (
+        {visibleReminders.length === 0 ? (
           <EmptyState
             icon={<Sparkles className="w-6 h-6" />}
-            title="Tuyệt vời! Hôm nay không có khách quá hạn"
-            description="Các khách hàng đều đang đúng chu kỳ chăm sóc."
+            title="Tuyệt vời! Hôm nay không còn khách cần nhắc"
+            description={
+              remindedTodayCount > 0
+                ? `Bạn đã nhắc ${remindedTodayCount} khách trong hôm nay.`
+                : 'Các khách hàng đều đang đúng chu kỳ chăm sóc.'
+            }
           />
         ) : (
           <div className="space-y-4">

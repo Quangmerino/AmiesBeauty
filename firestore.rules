@@ -36,6 +36,10 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    match /expenses/{expenseId} {
+      allow read, write: if isAdmin();
+    }
+
     match /bookings/{bookingId} {
       allow read, write: if isAdmin();
     }

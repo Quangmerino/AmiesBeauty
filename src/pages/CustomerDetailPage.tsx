@@ -13,6 +13,11 @@ import {
   Trash2,
   Camera,
   Image as ImageIcon,
+  PauseCircle,
+  PlayCircle,
+  Undo2,
+  Columns2,
+  Share2,
 } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
@@ -25,11 +30,15 @@ import { CustomerFormModal } from '../components/customer/CustomerFormModal';
 import { PackageFormModal } from '../components/customer/PackageFormModal';
 import { CheckinModal } from '../components/customer/CheckinModal';
 import { PaymentModal } from '../components/customer/PaymentModal';
+import { PhotoCompareModal } from '../components/customer/PhotoCompareModal';
+import { CareCardModal } from '../components/customer/CareCardModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
-import type { CustomerPackage, CustomerPhoto } from '../types/models';
+import type { CustomerPackage, CustomerPhoto, PaymentRecord, SessionLog } from '../types/models';
 import {
   CATEGORY_LABELS,
+  PAYMENT_TYPE_LABELS,
+  PHOTO_TAG_LABELS,
   diffDaysFromToday,
   formatDateVN,
   formatVND,
@@ -58,21 +67,32 @@ export function CustomerDetailPage() {
     saveCustomerPhoto,
     deleteCustomerPhoto,
     savePackage,
+    deletePackage,
     checkinSession,
+    undoSessionLog,
     recordPayment,
+    deletePayment,
   } = useApp();
 
   const [tab, setTab] = useState<DetailTab>('profile');
   const [showEditCustomer, setShowEditCustomer] = useState(false);
   const [showAddPackage, setShowAddPackage] = useState(false);
+  const [editingPkg, setEditingPkg] = useState<CustomerPackage | null>(null);
   const [checkinPkg, setCheckinPkg] = useState<CustomerPackage | null>(null);
   const [paymentPkg, setPaymentPkg] = useState<CustomerPackage | null>(null);
+  const [careCardPkg, setCareCardPkg] = useState<CustomerPackage | null>(null);
+  const [showCompare, setShowCompare] = useState(false);
   const [previewPhoto, setPreviewPhoto] = useState<CustomerPhoto | null>(null);
   const [photos, setPhotos] = useState<CustomerPhoto[]>([]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const customer = useMemo(() => customers.find((c) => c.id === id), [customers, id]);
+
+  const reloadPhotos = async (customerId: string) => {
+    const res = await listCustomerPhotos(customerId);
+    setPhotos(res);
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -144,10 +164,56 @@ export function CustomerDetailPage() {
   };
 
   const handleDeleteCustomer = async () => {
-    if (!window.confirm(`Xóa hồ sơ khách hàng ${customer.fullName}?`)) return;
+    if (
+      !window.confirm(
+        `Xóa hồ sơ khách hàng ${customer.fullName}? Toàn bộ gói dịch vụ, lịch sử buổi làm và thanh toán của khách này cũng sẽ bị xóa.`
+      )
+    ) {
+      return;
+    }
     await deleteCustomer(customer.id);
     showToast('Đã xóa hồ sơ khách hàng', 'info');
     navigate('/customers');
+  };
+
+  const handleTogglePausePackage = async (pkg: CustomerPackage) => {
+    const nextStatus = pkg.status === 'paused' ? 'active' : 'paused';
+    await savePackage({ ...pkg, status: nextStatus });
+    showToast(
+      nextStatus === 'paused' ? 'Đã bảo lưu (tạm dừng) gói' : 'Đã kích hoạt lại gói'
+    );
+  };
+
+  const handleDeletePackage = async (pkg: CustomerPackage) => {
+    if (
+      !window.confirm(
+        `Xóa gói "${pkg.serviceName}"? Lịch sử buổi làm và phiếu thu của gói này cũng sẽ bị xóa.`
+      )
+    ) {
+      return;
+    }
+    await deletePackage(pkg.id);
+    showToast('Đã xóa gói dịch vụ', 'info');
+  };
+
+  const handleUndoLog = async (log: SessionLog) => {
+    if (!window.confirm(`Hoàn tác buổi #${log.sessionNumber} (${formatDateVN(log.date)})?`)) {
+      return;
+    }
+    await undoSessionLog(log);
+    showToast('Đã hoàn tác buổi check-in', 'info');
+  };
+
+  const handleDeletePayment = async (pay: PaymentRecord) => {
+    if (
+      !window.confirm(
+        `Xóa khoản thu ${formatVND(pay.amount)} ngày ${formatDateVN(pay.paidAt)}?`
+      )
+    ) {
+      return;
+    }
+    await deletePayment(pay);
+    showToast('Đã xóa khoản thu & cập nhật lại công nợ', 'info');
   };
 
   const handleQuickPhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -162,6 +228,7 @@ export function CustomerDetailPage() {
           id: generateId('photo'),
           dataUrl,
           takenAt: todayISO(),
+          tag: photos.length === 0 ? 'before' : 'progress',
         };
         await saveCustomerPhoto(customer.id, photo);
         added.push(photo);
@@ -174,6 +241,17 @@ export function CustomerDetailPage() {
       setUploadingPhoto(false);
       if (photoInputRef.current) photoInputRef.current.value = '';
     }
+  };
+
+  const handleUpdatePhotoTag = async (
+    photo: CustomerPhoto,
+    tag: 'before' | 'after' | 'progress'
+  ) => {
+    const updated: CustomerPhoto = { ...photo, tag };
+    await saveCustomerPhoto(customer.id, updated);
+    setPhotos((prev) => prev.map((p) => (p.id === photo.id ? updated : p)));
+    setPreviewPhoto(updated);
+    showToast(`Đã gắn nhãn: ${PHOTO_TAG_LABELS[tag]}`);
   };
 
   const handleDeletePhoto = async (photoId: string) => {
@@ -329,19 +407,31 @@ export function CustomerDetailPage() {
           </Card>
 
           <Card className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
-                Hình ảnh tình trạng da ({photos.length})
+                Hình ảnh da ({photos.length})
               </h3>
-              <button
-                type="button"
-                onClick={() => photoInputRef.current?.click()}
-                disabled={uploadingPhoto}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-spa-rose-soft text-spa-rose-deep text-xs font-semibold"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span>{uploadingPhoto ? 'Đang tải...' : '+ Thêm ảnh'}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                {photos.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCompare(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-spa-cream border border-spa-border text-spa-plum text-xs font-semibold"
+                  >
+                    <Columns2 className="w-3.5 h-3.5" />
+                    <span>So sánh</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  disabled={uploadingPhoto}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-spa-rose-soft text-spa-rose-deep text-xs font-semibold"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{uploadingPhoto ? 'Đang tải...' : '+ Thêm ảnh'}</span>
+                </button>
+              </div>
               <input
                 ref={photoInputRef}
                 type="file"
@@ -366,6 +456,23 @@ export function CustomerDetailPage() {
                       alt={photo.caption || 'Ảnh tình trạng da'}
                       className="w-full h-full object-cover"
                     />
+                    {photo.tag && (
+                      <span
+                        className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-semibold text-white ${
+                          photo.tag === 'before'
+                            ? 'bg-amber-600/85'
+                            : photo.tag === 'after'
+                              ? 'bg-emerald-600/85'
+                              : 'bg-spa-rose-deep/85'
+                        }`}
+                      >
+                        {photo.tag === 'before'
+                          ? 'Trước'
+                          : photo.tag === 'after'
+                            ? 'Sau'
+                            : 'Tiến độ'}
+                      </span>
+                    )}
                     <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/55 text-[10px] text-white">
                       {formatDateVN(photo.takenAt)}
                     </span>
@@ -398,7 +505,10 @@ export function CustomerDetailPage() {
         <div className="space-y-3">
           <button
             type="button"
-            onClick={() => setShowAddPackage(true)}
+            onClick={() => {
+              setEditingPkg(null);
+              setShowAddPackage(true);
+            }}
             className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-xs font-semibold shadow-soft flex items-center justify-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
@@ -423,7 +533,7 @@ export function CustomerDetailPage() {
               return (
                 <Card key={pkg.id} className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-[11px] font-medium text-spa-rose-deep">
                         {CATEGORY_LABELS[pkg.category]} • Chu kỳ {pkg.cycleDays} ngày
                       </span>
@@ -433,6 +543,8 @@ export function CustomerDetailPage() {
                     </div>
                     {pkg.status === 'completed' ? (
                       <Badge variant="success">Hoàn thành</Badge>
+                    ) : pkg.status === 'paused' ? (
+                      <Badge variant="neutral">Bảo lưu</Badge>
                     ) : isLow ? (
                       <Badge variant="warning">Còn {remaining} buổi</Badge>
                     ) : (
@@ -462,7 +574,11 @@ export function CustomerDetailPage() {
                     <span className="text-spa-muted">
                       Buổi tiếp theo:{' '}
                       <strong className={isOverdue ? 'text-red-600' : 'text-spa-plum'}>
-                        {pkg.nextDueDate ? formatDateVN(pkg.nextDueDate) : 'Đã xong'}
+                        {pkg.status === 'paused'
+                          ? 'Đang bảo lưu'
+                          : pkg.nextDueDate
+                            ? formatDateVN(pkg.nextDueDate)
+                            : 'Đã xong'}
                       </strong>
                     </span>
                     {pkg.status === 'active' && remaining > 0 && (
@@ -475,6 +591,59 @@ export function CustomerDetailPage() {
                         <span>+ Check-in 1 buổi</span>
                       </button>
                     )}
+                  </div>
+
+                  {/* Package Actions Bar */}
+                  <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-spa-border/70">
+                    <button
+                      type="button"
+                      onClick={() => setCareCardPkg(pkg)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-semibold"
+                    >
+                      <Share2 className="w-3 h-3" />
+                      <span>Phiếu Zalo</span>
+                    </button>
+                    <div className="flex items-center gap-1">
+                      {pkg.status !== 'completed' && (
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePausePackage(pkg)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-spa-cream border border-spa-border text-spa-muted text-[11px] font-medium"
+                          title={pkg.status === 'paused' ? 'Tiếp tục gói' : 'Bảo lưu gói'}
+                        >
+                          {pkg.status === 'paused' ? (
+                            <>
+                              <PlayCircle className="w-3 h-3 text-emerald-600" />
+                              <span>Mở lại</span>
+                            </>
+                          ) : (
+                            <>
+                              <PauseCircle className="w-3 h-3 text-amber-600" />
+                              <span>Bảo lưu</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPkg(pkg);
+                          setShowAddPackage(true);
+                        }}
+                        className="p-1.5 rounded-lg bg-spa-cream border border-spa-border text-spa-plum"
+                        aria-label="Sửa gói"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePackage(pkg)}
+                        className="p-1.5 rounded-lg bg-red-50 border border-red-200 text-red-600"
+                        aria-label="Xóa gói"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </Card>
               );
@@ -492,13 +661,23 @@ export function CustomerDetailPage() {
                     key={log.id}
                     className="p-2.5 rounded-xl bg-spa-cream/70 border border-spa-border text-xs space-y-1"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-spa-plum">
                         Buổi #{log.sessionNumber} • {formatDateVN(log.date)}
                       </span>
-                      {log.technicianName && (
-                        <span className="text-spa-muted">{log.technicianName}</span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {log.technicianName && (
+                          <span className="text-spa-muted">{log.technicianName}</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleUndoLog(log)}
+                          className="p-1 rounded-lg text-spa-muted hover:text-red-600 hover:bg-red-50"
+                          title="Hoàn tác buổi này"
+                        >
+                          <Undo2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                     <p className="text-spa-muted">{log.skinStatusNote}</p>
                   </div>
@@ -595,18 +774,32 @@ export function CustomerDetailPage() {
                 {custPayments.map((pay) => (
                   <div
                     key={pay.id}
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-spa-cream/70 border border-spa-border text-xs"
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-spa-cream/70 border border-spa-border text-xs"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-semibold text-spa-plum">
                         +{formatVND(pay.amount)}{' '}
                         <span className="font-normal text-spa-muted">
                           ({pay.method === 'transfer' ? 'Chuyển khoản' : 'Tiền mặt'})
                         </span>
                       </p>
-                      {pay.note && <p className="text-spa-muted">{pay.note}</p>}
+                      <p className="text-[11px] text-spa-muted truncate">
+                        {pay.type && pay.type !== 'package'
+                          ? `${PAYMENT_TYPE_LABELS[pay.type]}: ${pay.itemName || ''}`
+                          : pay.note || pay.itemName || 'Thanh toán gói'}
+                      </p>
                     </div>
-                    <span className="text-spa-muted">{formatDateVN(pay.paidAt)}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-spa-muted">{formatDateVN(pay.paidAt)}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePayment(pay)}
+                        className="p-1 rounded-lg text-spa-muted hover:text-red-600 hover:bg-red-50"
+                        title="Xóa khoản thu"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -619,20 +812,32 @@ export function CustomerDetailPage() {
         open={showEditCustomer}
         onClose={() => setShowEditCustomer(false)}
         initial={customer}
+        initialPhotos={photos}
+        existingCustomers={customers}
         onSave={async (updated) => {
           await saveCustomer(updated);
+          if (updated.skinPhotos) {
+            setPhotos(updated.skinPhotos);
+          } else {
+            await reloadPhotos(customer.id);
+          }
           showToast('Đã cập nhật hồ sơ khách hàng');
         }}
       />
 
       <PackageFormModal
         open={showAddPackage}
-        onClose={() => setShowAddPackage(false)}
+        onClose={() => {
+          setShowAddPackage(false);
+          setEditingPkg(null);
+        }}
         customerId={customer.id}
         services={services}
-        onSave={async (pkg, initialPayment) => {
-          await savePackage(pkg, initialPayment);
-          showToast('Đã thêm gói dịch vụ mới');
+        technicians={settings.technicians}
+        initial={editingPkg}
+        onSave={async (pkg, initialPayment, initialSession) => {
+          await savePackage(pkg, initialPayment, initialSession);
+          showToast(editingPkg ? 'Đã cập nhật gói dịch vụ' : 'Đã thêm gói dịch vụ mới');
         }}
       />
 
@@ -640,8 +845,12 @@ export function CustomerDetailPage() {
         open={Boolean(checkinPkg)}
         onClose={() => setCheckinPkg(null)}
         pkg={checkinPkg}
+        technicians={settings.technicians}
         onConfirm={async (input) => {
           await checkinSession(input);
+          if (input.photos && input.photos.length > 0) {
+            await reloadPhotos(customer.id);
+          }
           showToast('Đã check-in trừ 1 buổi thành công');
         }}
       />
@@ -654,6 +863,23 @@ export function CustomerDetailPage() {
           await recordPayment(input);
           showToast('Đã ghi nhận thanh toán');
         }}
+      />
+
+      <PhotoCompareModal
+        open={showCompare}
+        onClose={() => setShowCompare(false)}
+        photos={photos}
+        customerName={customer.fullName}
+      />
+
+      <CareCardModal
+        open={Boolean(careCardPkg)}
+        onClose={() => setCareCardPkg(null)}
+        spaName={settings.spaName}
+        spaPhone={settings.spaPhone}
+        spaAddress={settings.spaAddress}
+        customer={customer}
+        pkg={careCardPkg}
       />
 
       <Modal
@@ -670,8 +896,27 @@ export function CustomerDetailPage() {
             <img
               src={previewPhoto.dataUrl}
               alt={previewPhoto.caption || 'Ảnh tình trạng da'}
-              className="w-full max-h-[60vh] object-contain rounded-2xl bg-spa-cream border border-spa-border"
+              className="w-full max-h-[55vh] object-contain rounded-2xl bg-spa-cream border border-spa-border"
             />
+            {previewPhoto.caption && (
+              <p className="text-xs text-spa-muted text-center">{previewPhoto.caption}</p>
+            )}
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['before', 'progress', 'after'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => handleUpdatePhotoTag(previewPhoto, t)}
+                  className={`py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                    previewPhoto.tag === t
+                      ? 'bg-spa-rose text-white border-spa-rose-deep'
+                      : 'bg-spa-cream text-spa-muted border-spa-border'
+                  }`}
+                >
+                  {PHOTO_TAG_LABELS[t]}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={() => handleDeletePhoto(previewPhoto.id)}

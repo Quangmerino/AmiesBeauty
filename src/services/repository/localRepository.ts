@@ -5,6 +5,7 @@ import type {
   Customer,
   CustomerPackage,
   CustomerPhoto,
+  ExpenseRecord,
   ExportDataPayload,
   PaymentRecord,
   ServiceTemplate,
@@ -20,12 +21,13 @@ interface AmiesDB extends DBSchema {
   packages: { key: string; value: CustomerPackage; indexes: { by_customer: string } };
   sessionLogs: { key: string; value: SessionLog; indexes: { by_customer: string; by_package: string } };
   payments: { key: string; value: PaymentRecord; indexes: { by_customer: string; by_package: string } };
+  expenses: { key: string; value: ExpenseRecord; indexes: { by_date: string } };
   bookings: { key: string; value: Booking; indexes: { by_date: string } };
   slotOverrides: { key: string; value: SlotOverride; indexes: { by_date: string } };
 }
 
 const DB_NAME = 'amies_spa_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   spaName: 'Amies Spa & Beauty',
@@ -35,6 +37,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultTimeSlots: ['09:00', '10:30', '13:30', '15:00', '17:00', '18:30'],
   defaultSlotCapacity: 2,
   holdSlotOnPending: false,
+  technicians: [],
 };
 
 export const DEFAULT_SERVICES: ServiceTemplate[] = [
@@ -143,6 +146,10 @@ export class LocalRepository implements DataRepository {
             payStore.createIndex('by_customer', 'customerId');
             payStore.createIndex('by_package', 'packageId');
           }
+          if (!db.objectStoreNames.contains('expenses')) {
+            const expStore = db.createObjectStore('expenses', { keyPath: 'id' });
+            expStore.createIndex('by_date', 'date');
+          }
           if (!db.objectStoreNames.contains('bookings')) {
             const bStore = db.createObjectStore('bookings', { keyPath: 'id' });
             bStore.createIndex('by_date', 'date');
@@ -188,7 +195,7 @@ export class LocalRepository implements DataRepository {
     const record = await db.get('settings', 'main');
     if (!record) return DEFAULT_SETTINGS;
     const { id: _id, ...settings } = record;
-    return settings;
+    return { ...DEFAULT_SETTINGS, ...settings };
   }
 
   async saveSettings(settings: AppSettings): Promise<void> {
@@ -229,12 +236,27 @@ export class LocalRepository implements DataRepository {
 
   async deleteCustomer(id: string): Promise<void> {
     const db = await this.getDB();
-    await db.delete('customers', id);
+    const tx = db.transaction(
+      ['customers', 'packages', 'sessionLogs', 'payments'],
+      'readwrite'
+    );
+    await tx.objectStore('customers').delete(id);
+
+    const pkgs = await tx.objectStore('packages').index('by_customer').getAllKeys(id);
+    for (const k of pkgs) await tx.objectStore('packages').delete(k);
+
+    const logs = await tx.objectStore('sessionLogs').index('by_customer').getAllKeys(id);
+    for (const k of logs) await tx.objectStore('sessionLogs').delete(k);
+
+    const pays = await tx.objectStore('payments').index('by_customer').getAllKeys(id);
+    for (const k of pays) await tx.objectStore('payments').delete(k);
+
+    await tx.done;
   }
 
   async listCustomerPhotos(customerId: string): Promise<CustomerPhoto[]> {
     const c = await this.getCustomer(customerId);
-    return c?.skinPhotos || [];
+    return (c?.skinPhotos || []).slice().sort((a, b) => b.takenAt.localeCompare(a.takenAt));
   }
 
   async saveCustomerPhoto(customerId: string, photo: CustomerPhoto): Promise<void> {
@@ -266,7 +288,16 @@ export class LocalRepository implements DataRepository {
 
   async deletePackage(id: string): Promise<void> {
     const db = await this.getDB();
-    await db.delete('packages', id);
+    const tx = db.transaction(['packages', 'sessionLogs', 'payments'], 'readwrite');
+    await tx.objectStore('packages').delete(id);
+
+    const logs = await tx.objectStore('sessionLogs').index('by_package').getAllKeys(id);
+    for (const k of logs) await tx.objectStore('sessionLogs').delete(k);
+
+    const pays = await tx.objectStore('payments').index('by_package').getAllKeys(id);
+    for (const k of pays) await tx.objectStore('payments').delete(k);
+
+    await tx.done;
   }
 
   async listSessionLogs(customerId?: string, packageId?: string): Promise<SessionLog[]> {
@@ -287,6 +318,11 @@ export class LocalRepository implements DataRepository {
     await db.put('sessionLogs', log);
   }
 
+  async deleteSessionLog(id: string): Promise<void> {
+    const db = await this.getDB();
+    await db.delete('sessionLogs', id);
+  }
+
   async listPayments(customerId?: string, packageId?: string): Promise<PaymentRecord[]> {
     const db = await this.getDB();
     let list: PaymentRecord[];
@@ -303,6 +339,27 @@ export class LocalRepository implements DataRepository {
   async savePayment(payment: PaymentRecord): Promise<void> {
     const db = await this.getDB();
     await db.put('payments', payment);
+  }
+
+  async deletePayment(id: string): Promise<void> {
+    const db = await this.getDB();
+    await db.delete('payments', id);
+  }
+
+  async listExpenses(): Promise<ExpenseRecord[]> {
+    const db = await this.getDB();
+    const list = await db.getAll('expenses');
+    return list.sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  async saveExpense(expense: ExpenseRecord): Promise<void> {
+    const db = await this.getDB();
+    await db.put('expenses', expense);
+  }
+
+  async deleteExpense(id: string): Promise<void> {
+    const db = await this.getDB();
+    await db.delete('expenses', id);
   }
 
   async listBookings(date?: string): Promise<Booking[]> {
@@ -348,6 +405,7 @@ export class LocalRepository implements DataRepository {
       packages,
       sessionLogs,
       payments,
+      expenses,
       bookings,
       slotOverrides,
     ] = await Promise.all([
@@ -357,12 +415,13 @@ export class LocalRepository implements DataRepository {
       this.listPackages(),
       this.listSessionLogs(),
       this.listPayments(),
+      this.listExpenses(),
       this.listBookings(),
       this.listSlotOverrides(),
     ]);
 
     return {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       settings,
       services,
@@ -370,6 +429,7 @@ export class LocalRepository implements DataRepository {
       packages,
       sessionLogs,
       payments,
+      expenses,
       bookings,
       slotOverrides,
     };
@@ -384,6 +444,7 @@ export class LocalRepository implements DataRepository {
       'packages',
       'sessionLogs',
       'payments',
+      'expenses',
       'bookings',
       'slotOverrides',
     ] as const;
@@ -391,12 +452,13 @@ export class LocalRepository implements DataRepository {
     for (const s of stores) {
       await tx.objectStore(s).clear();
     }
-    await tx.objectStore('settings').put({ ...payload.settings, id: 'main' });
+    await tx.objectStore('settings').put({ ...DEFAULT_SETTINGS, ...payload.settings, id: 'main' });
     for (const s of payload.services ?? []) await tx.objectStore('services').put(s);
     for (const c of payload.customers ?? []) await tx.objectStore('customers').put(c);
     for (const p of payload.packages ?? []) await tx.objectStore('packages').put(p);
     for (const l of payload.sessionLogs ?? []) await tx.objectStore('sessionLogs').put(l);
     for (const pay of payload.payments ?? []) await tx.objectStore('payments').put(pay);
+    for (const exp of payload.expenses ?? []) await tx.objectStore('expenses').put(exp);
     for (const b of payload.bookings ?? []) await tx.objectStore('bookings').put(b);
     for (const o of payload.slotOverrides ?? []) await tx.objectStore('slotOverrides').put(o);
     await tx.done;

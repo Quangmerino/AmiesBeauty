@@ -4,6 +4,7 @@ import type {
   Customer,
   CustomerPackage,
   CustomerPhoto,
+  ExpenseRecord,
   ExportDataPayload,
   PaymentRecord,
   ServiceTemplate,
@@ -43,10 +44,17 @@ export interface DataRepository {
   // Session Logs
   listSessionLogs(customerId?: string, packageId?: string): Promise<SessionLog[]>;
   saveSessionLog(log: SessionLog): Promise<void>;
+  deleteSessionLog(id: string): Promise<void>;
 
   // Payments
   listPayments(customerId?: string, packageId?: string): Promise<PaymentRecord[]>;
   savePayment(payment: PaymentRecord): Promise<void>;
+  deletePayment(id: string): Promise<void>;
+
+  // Expenses
+  listExpenses(): Promise<ExpenseRecord[]>;
+  saveExpense(expense: ExpenseRecord): Promise<void>;
+  deleteExpense(id: string): Promise<void>;
 
   // Bookings
   listBookings(date?: string): Promise<Booking[]>;

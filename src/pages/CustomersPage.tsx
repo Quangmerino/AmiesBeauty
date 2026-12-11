@@ -186,6 +186,7 @@ export function CustomersPage() {
       <CustomerFormModal
         open={showAdd}
         onClose={() => setShowAdd(false)}
+        existingCustomers={customers}
         onSave={async (c) => {
           await saveCustomer(c);
           showToast('Đã thêm khách hàng mới');

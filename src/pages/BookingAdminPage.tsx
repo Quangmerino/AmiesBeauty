@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   CalendarClock,
   Plus,
-  Link2,
   SlidersHorizontal,
   Check,
   X,
@@ -10,6 +10,8 @@ import {
   Phone,
   Lock,
   Unlock,
+  Trash2,
+  MessageCircle,
 } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
@@ -21,9 +23,11 @@ import { CheckinModal } from '../components/customer/CheckinModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
 import { computeDaySlots, type SlotAvailability } from '../services/slotService';
+import { openZaloWithReminder } from '../services/zaloService';
 import type { Booking, BookingStatus, CustomerPackage } from '../types/models';
 import {
   BOOKING_STATUS_LABELS,
+  addDaysISO,
   formatDateFullVN,
   formatDateVN,
   todayISO,
@@ -39,14 +43,20 @@ export function BookingAdminPage() {
     slotOverrides,
     saveBooking,
     updateBookingStatus,
+    deleteBooking,
     saveSlotOverride,
     checkinSession,
   } = useApp();
   const { showToast } = useToast();
+  const navigate = useNavigate();
 
-  const [selectedDate, setSelectedDate] = useState(todayISO());
+  const today = todayISO();
+  const tomorrow = addDaysISO(today, 1);
+
+  const [selectedDate, setSelectedDate] = useState(today);
   const [editingSlot, setEditingSlot] = useState<SlotAvailability | null>(null);
   const [showAddBooking, setShowAddBooking] = useState(false);
+  const [defaultSlotForAdd, setDefaultSlotForAdd] = useState<string | undefined>(undefined);
   const [checkinPkg, setCheckinPkg] = useState<CustomerPackage | null>(null);
 
   const pendingBookings = useMemo(
@@ -63,17 +73,6 @@ export function BookingAdminPage() {
     const dayOverrides = slotOverrides.filter((o) => o.date === selectedDate);
     return computeDaySlots(selectedDate, settings, dayBookings, dayOverrides);
   }, [selectedDate, settings, dayBookings, slotOverrides]);
-
-  const handleCopyBookingLink = async () => {
-    const baseUrl = window.location.href.split('#')[0];
-    const link = `${baseUrl}#/book`;
-    try {
-      await navigator.clipboard.writeText(link);
-      showToast('Đã copy link đặt lịch gửi cho khách');
-    } catch {
-      showToast(link, 'info');
-    }
-  };
 
   const handleStatusChange = async (booking: Booking, nextStatus: BookingStatus) => {
     await updateBookingStatus(booking.id, nextStatus);
@@ -96,6 +95,30 @@ export function BookingAdminPage() {
     }
   };
 
+  const handleDeleteBooking = async (booking: Booking) => {
+    if (
+      !window.confirm(
+        `Xóa lịch hẹn của ${booking.customerName} lúc ${booking.timeSlot}?`
+      )
+    ) {
+      return;
+    }
+    await deleteBooking(booking.id);
+    showToast('Đã xóa lịch hẹn', 'info');
+  };
+
+  const handleZaloBooking = async (b: Booking) => {
+    const copied = await openZaloWithReminder({
+      spaName: settings.spaName,
+      customerName: b.customerName,
+      phone: b.customerPhone,
+      serviceName: b.serviceName,
+      dueDate: b.date,
+      timeSlot: b.timeSlot,
+    });
+    if (copied) showToast('Đã copy tin nhắn xác nhận & mở Zalo');
+  };
+
   const statusBadgeVariant = (status: BookingStatus) => {
     if (status === 'confirmed') return 'success';
     if (status === 'pending') return 'warning';
@@ -105,173 +128,198 @@ export function BookingAdminPage() {
 
   return (
     <MobileShell
-      title="Đặt lịch & Ca làm việc"
-      subtitle="Quản lý sức chứa theo KTV"
+      title="Lịch hẹn Spa"
+      subtitle={formatDateFullVN(selectedDate)}
       rightAction={
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleCopyBookingLink}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-spa-border text-xs font-medium text-spa-plum"
-            title="Copy link đặt lịch"
-          >
-            <Link2 className="w-3.5 h-3.5" />
-            <span>Link</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowAddBooking(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-xs font-semibold shadow-soft"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Đặt hộ</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setDefaultSlotForAdd(undefined);
+            setShowAddBooking(true);
+          }}
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-xs font-semibold shadow-soft"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Đặt lịch</span>
+        </button>
       }
     >
-      {/* Pending Approval Queue */}
-      {pendingBookings.length > 0 && (
-        <Card className="border-amber-200 bg-amber-50/50 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-amber-800">
-              Đơn đặt online chờ xác nhận ({pendingBookings.length})
-            </h2>
-          </div>
-          <div className="space-y-2">
-            {pendingBookings.map((b) => (
-              <div
-                key={b.id}
-                className="p-3 rounded-xl bg-white border border-amber-200 space-y-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-bold text-spa-plum">{b.customerName}</p>
-                    <p className="text-xs text-spa-muted">
-                      {formatDateVN(b.date)} lúc{' '}
-                      <strong className="text-spa-rose-deep">{b.timeSlot}</strong> •{' '}
-                      {b.serviceName}
-                    </p>
-                    {b.note && (
-                      <p className="text-[11px] text-spa-muted italic mt-0.5">
-                        "{b.note}"
-                      </p>
-                    )}
-                  </div>
-                  <a
-                    href={`tel:${b.customerPhone}`}
-                    className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    aria-label="Gọi khách"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                  </a>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleStatusChange(b, 'confirmed')}
-                    className="flex-1 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Duyệt lịch</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleStatusChange(b, 'cancelled')}
-                    className="px-3 py-1.5 rounded-xl border border-red-200 text-red-600 text-xs font-semibold flex items-center justify-center gap-1"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>Từ chối</span>
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      {/* Date Picker & Slot Capacity Grid */}
-      <Card className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-bold text-spa-plum">Sức chứa theo ca</p>
-            <p className="text-[11px] text-spa-muted capitalize">
-              {formatDateFullVN(selectedDate)}
-            </p>
-          </div>
+      {/* Quick Date Picker */}
+      <Card className="space-y-2.5">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedDate(today)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+              selectedDate === today
+                ? 'bg-spa-rose text-white border-spa-rose-deep'
+                : 'bg-spa-cream text-spa-plum border-spa-border'
+            }`}
+          >
+            Hôm nay
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedDate(tomorrow)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+              selectedDate === tomorrow
+                ? 'bg-spa-rose text-white border-spa-rose-deep'
+                : 'bg-spa-cream text-spa-plum border-spa-border'
+            }`}
+          >
+            Ngày mai
+          </button>
           <input
             type="date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="px-3 py-1.5 rounded-xl border border-spa-border text-xs font-semibold bg-spa-cream"
+            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border border-spa-border bg-white text-xs font-semibold text-spa-plum"
           />
+        </div>
+      </Card>
+
+      {/* Pending Requests */}
+      {pendingBookings.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-amber-700">
+              Chờ xác nhận ({pendingBookings.length})
+            </h2>
+            <Badge variant="warning">Cần duyệt</Badge>
+          </div>
+          {pendingBookings.map((b) => (
+            <Card key={b.id} className="space-y-2.5 border-amber-200 bg-amber-50/40">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-spa-plum truncate">
+                    {b.customerName} • {b.customerPhone}
+                  </p>
+                  <p className="text-xs text-spa-muted">
+                    {formatDateVN(b.date)} lúc <strong>{b.timeSlot}</strong> •{' '}
+                    {b.serviceName}
+                  </p>
+                  {b.note && (
+                    <p className="text-xs text-spa-muted italic mt-0.5">"{b.note}"</p>
+                  )}
+                </div>
+                <Badge variant="warning">Chờ duyệt</Badge>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(b, 'confirmed')}
+                  className="py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Xác nhận</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(b, 'cancelled')}
+                  className="py-2 rounded-xl bg-white border border-red-200 text-red-600 text-xs font-semibold flex items-center justify-center gap-1"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Từ chối</span>
+                </button>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* Slot Capacity Grid */}
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <SlidersHorizontal className="w-4 h-4 text-spa-rose" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-spa-plum">
+              Khung giờ & Sức chứa
+            </h2>
+          </div>
+          <span className="text-[11px] text-spa-muted">Bấm ca để khóa / đổi chỗ</span>
         </div>
 
         <div className="grid grid-cols-3 gap-2">
-          {daySlots.map((slot) => (
-            <button
-              key={slot.timeSlot}
-              type="button"
-              onClick={() => setEditingSlot(slot)}
-              className={`p-2.5 rounded-xl border text-left transition-colors ${
-                slot.status === 'CLOSED'
-                  ? 'bg-stone-100 border-stone-300 text-stone-500'
-                  : slot.status === 'FULL'
-                    ? 'bg-red-50 border-red-200 text-red-700'
-                    : 'bg-emerald-50/70 border-emerald-200 text-emerald-800'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold">{slot.timeSlot}</span>
-                {slot.isClosed ? (
-                  <Lock className="w-3 h-3" />
-                ) : (
-                  <SlidersHorizontal className="w-3 h-3 opacity-60" />
-                )}
-              </div>
-              <p className="text-[11px] font-medium mt-1">
-                {slot.isClosed
-                  ? 'Tạm đóng'
-                  : `${slot.bookedCount}/${slot.maxCapacity} khách`}
-              </p>
-              {slot.pendingCount > 0 && (
-                <p className="text-[10px] text-amber-700 font-semibold">
-                  +{slot.pendingCount} chờ
+          {daySlots.map((slot) => {
+            const color =
+              slot.status === 'CLOSED'
+                ? 'bg-neutral-100 border-neutral-200 text-neutral-500'
+                : slot.status === 'FULL'
+                  ? 'bg-red-50 border-red-200 text-red-700'
+                  : 'bg-spa-cream border-spa-border text-spa-plum hover:border-spa-rose';
+
+            return (
+              <button
+                key={slot.timeSlot}
+                type="button"
+                onClick={() => setEditingSlot(slot)}
+                className={`p-2.5 rounded-2xl border text-left transition-colors ${color}`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold">{slot.timeSlot}</span>
+                  {slot.status === 'CLOSED' ? (
+                    <Lock className="w-3 h-3" />
+                  ) : (
+                    <Unlock className="w-3 h-3 opacity-50" />
+                  )}
+                </div>
+                <p className="text-[11px] mt-1 font-medium">
+                  {slot.status === 'CLOSED'
+                    ? 'Đã khóa'
+                    : `${slot.bookedCount}/${slot.maxCapacity} chỗ`}
                 </p>
-              )}
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
-        <p className="text-[11px] text-spa-muted">
-          Bấm vào từng khung giờ để tăng/giảm số KTV hoặc khóa/mở ca.
-        </p>
       </Card>
 
-      {/* Bookings List for Selected Date */}
+      {/* Bookings of Selected Day */}
       <div className="space-y-2.5">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-spa-muted px-1">
-          Danh sách lịch hẹn ngày {formatDateVN(selectedDate)} ({dayBookings.length})
-        </h2>
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-sm font-bold text-spa-plum">
+            Lịch ngày {formatDateVN(selectedDate)} ({dayBookings.length})
+          </h2>
+        </div>
 
         {dayBookings.length === 0 ? (
           <EmptyState
             icon={<CalendarClock className="w-6 h-6" />}
-            title="Chưa có lịch hẹn nào"
-            description="Bấm 'Đặt hộ' ở góc trên hoặc gửi link đặt lịch cho khách."
+            title="Chưa có lịch hẹn trong ngày này"
+            description="Bấm '+ Đặt lịch' khi khách nhắn Zalo chốt khung giờ."
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setDefaultSlotForAdd(undefined);
+                  setShowAddBooking(true);
+                }}
+                className="px-4 py-2 rounded-xl bg-spa-rose text-white text-xs font-semibold"
+              >
+                + Tạo lịch hẹn
+              </button>
+            }
           />
         ) : (
           dayBookings.map((b) => (
             <Card key={b.id} className="space-y-2.5">
               <div className="flex items-start justify-between gap-2">
-                <div>
+                <div
+                  onClick={() => b.customerId && navigate(`/customers/${b.customerId}`)}
+                  className={`min-w-0 ${b.customerId ? 'cursor-pointer' : ''}`}
+                >
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 rounded-lg bg-spa-rose-soft text-spa-rose-deep text-xs font-bold">
                       {b.timeSlot}
                     </span>
-                    <h3 className="text-sm font-bold text-spa-plum">
+                    <h4 className="text-sm font-bold text-spa-plum truncate">
                       {b.customerName}
-                    </h3>
+                    </h4>
                   </div>
-                  <p className="text-xs text-spa-muted mt-1">{b.serviceName}</p>
+                  <p className="text-xs text-spa-muted mt-1">
+                    {b.serviceName}
+                    {b.technicianName ? ` • KTV: ${b.technicianName}` : ''}
+                  </p>
                   {b.note && (
                     <p className="text-[11px] text-spa-muted italic mt-0.5">
                       Ghi chú: {b.note}
@@ -283,64 +331,54 @@ export function BookingAdminPage() {
                 </Badge>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-spa-border/70">
-                <a
-                  href={`tel:${b.customerPhone}`}
-                  className="px-2.5 py-1 rounded-lg bg-spa-cream border border-spa-border text-[11px] font-medium text-spa-plum"
-                >
-                  {b.customerPhone}
-                </a>
-
-                {b.status === 'pending' && (
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-spa-border/70">
+                <div className="flex items-center gap-1.5">
+                  <a
+                    href={`tel:${b.customerPhone}`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Gọi</span>
+                  </a>
                   <button
                     type="button"
-                    onClick={() => handleStatusChange(b, 'confirmed')}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold"
+                    onClick={() => handleZaloBooking(b)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-semibold"
                   >
-                    Xác nhận
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Zalo</span>
                   </button>
-                )}
+                </div>
 
-                {b.status === 'confirmed' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleStatusChange(b, 'completed')}
-                      className="px-2.5 py-1 rounded-lg bg-spa-rose text-white text-[11px] font-semibold inline-flex items-center gap-1"
-                    >
-                      <CheckCircle2 className="w-3 h-3" />
-                      <span>Hoàn thành</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleStatusChange(b, 'no_show')}
-                      className="px-2.5 py-1 rounded-lg border border-stone-300 text-stone-600 text-[11px] font-medium"
-                    >
-                      Không đến
-                    </button>
-                  </>
-                )}
-
-                {(b.status === 'pending' || b.status === 'confirmed') && (
+                <div className="flex items-center gap-1.5">
+                  {b.status === 'confirmed' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(b, 'completed')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-spa-rose text-white text-xs font-semibold"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Hoàn thành</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(b, 'no_show')}
+                        className="px-2 py-1.5 rounded-xl bg-neutral-100 text-neutral-600 text-[11px] font-medium"
+                      >
+                        Vắng
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
-                    onClick={() => handleStatusChange(b, 'cancelled')}
-                    className="px-2.5 py-1 rounded-lg border border-red-200 text-red-600 text-[11px] font-medium"
+                    onClick={() => handleDeleteBooking(b)}
+                    className="p-1.5 rounded-xl text-spa-muted hover:text-red-600 hover:bg-red-50"
+                    aria-label="Xóa lịch"
                   >
-                    Hủy lịch
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
-                )}
-
-                {b.status === 'cancelled' && (
-                  <button
-                    type="button"
-                    onClick={() => handleStatusChange(b, 'confirmed')}
-                    className="px-2.5 py-1 rounded-lg border border-emerald-200 text-emerald-700 text-[11px] font-medium inline-flex items-center gap-1"
-                  >
-                    <Unlock className="w-3 h-3" />
-                    <span>Khôi phục</span>
-                  </button>
-                )}
+                </div>
               </div>
             </Card>
           ))
@@ -353,7 +391,7 @@ export function BookingAdminPage() {
         slot={editingSlot}
         onSave={async (override) => {
           await saveSlotOverride(override);
-          showToast('Đã cập nhật sức chứa ca');
+          showToast('Đã cập nhật cấu hình ca làm việc');
         }}
       />
 
@@ -361,12 +399,14 @@ export function BookingAdminPage() {
         open={showAddBooking}
         onClose={() => setShowAddBooking(false)}
         defaultDate={selectedDate}
+        defaultTimeSlot={defaultSlotForAdd}
         settings={settings}
         customers={customers}
+        packages={packages}
         services={services}
         onSave={async (booking) => {
           await saveBooking(booking);
-          showToast('Đã tạo lịch hẹn cho khách');
+          showToast('Đã tạo lịch hẹn mới');
         }}
       />
 
@@ -374,9 +414,10 @@ export function BookingAdminPage() {
         open={Boolean(checkinPkg)}
         onClose={() => setCheckinPkg(null)}
         pkg={checkinPkg}
+        technicians={settings.technicians}
         onConfirm={async (input) => {
           await checkinSession(input);
-          showToast('Đã check-in trừ 1 buổi vào gói của khách');
+          showToast('Đã check-in trừ 1 buổi từ lịch hẹn');
         }}
       />
     </MobileShell>

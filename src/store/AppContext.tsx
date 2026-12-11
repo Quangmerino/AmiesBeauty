@@ -22,8 +22,10 @@ import type {
   Customer,
   CustomerPackage,
   CustomerPhoto,
+  ExpenseRecord,
   ExportDataPayload,
   PaymentRecord,
+  PaymentType,
   ServiceTemplate,
   SessionLog,
   SlotOverride,
@@ -31,23 +33,34 @@ import type {
 import { getFirebaseServices } from '../services/firebase/config';
 import { getRepository } from '../services/repository';
 import { DEFAULT_SETTINGS } from '../services/repository/localRepository';
-import { addDaysISO, generateId } from '../utils/format';
+import { addDaysISO, generateId, todayISO } from '../utils/format';
 
-const AUTH_KEY = 'amies_admin_auth';
-
-interface CheckinInput {
+export interface CheckinInput {
   pkg: CustomerPackage;
   date: string;
   technicianName?: string;
   skinStatusNote: string;
   nextSuggestedDate?: string;
+  photos?: { dataUrl: string; tag?: 'before' | 'after' | 'progress'; caption?: string }[];
 }
 
-interface PaymentInput {
+export interface PaymentInput {
   pkg: CustomerPackage;
   amount: number;
   method: 'cash' | 'transfer';
   paidAt: string;
+  note?: string;
+}
+
+export interface QuickSaleInput {
+  type: Exclude<PaymentType, 'package'>;
+  itemName: string;
+  amount: number;
+  method: 'cash' | 'transfer';
+  paidAt: string;
+  customerId?: string;
+  customerName?: string;
+  technicianName?: string;
   note?: string;
 }
 
@@ -65,9 +78,11 @@ interface AppContextValue {
   packages: CustomerPackage[];
   sessionLogs: SessionLog[];
   payments: PaymentRecord[];
+  expenses: ExpenseRecord[];
   bookings: Booking[];
   slotOverrides: SlotOverride[];
   pendingBookingsCount: number;
+  todayBookingsCount: number;
 
   refreshAll: () => Promise<void>;
   saveSettings: (settings: AppSettings) => Promise<void>;
@@ -78,10 +93,20 @@ interface AppContextValue {
   listCustomerPhotos: (customerId: string) => Promise<CustomerPhoto[]>;
   saveCustomerPhoto: (customerId: string, photo: CustomerPhoto) => Promise<void>;
   deleteCustomerPhoto: (customerId: string, photoId: string) => Promise<void>;
-  savePackage: (pkg: CustomerPackage, initialPayment?: Omit<PaymentInput, 'pkg'>) => Promise<void>;
+  savePackage: (
+    pkg: CustomerPackage,
+    initialPayment?: Omit<PaymentInput, 'pkg'>,
+    initialSession?: { technicianName?: string; skinStatusNote?: string }
+  ) => Promise<void>;
   deletePackage: (id: string) => Promise<void>;
-  checkinSession: (input: CheckinInput) => Promise<CustomerPackage>;
+  markPackageReminded: (pkgId: string, snoozeDate?: string) => Promise<void>;
+  checkinSession: (input: CheckinInput) => Promise<{ pkg: CustomerPackage; log: SessionLog }>;
+  undoSessionLog: (log: SessionLog) => Promise<void>;
   recordPayment: (input: PaymentInput) => Promise<CustomerPackage>;
+  recordQuickSale: (input: QuickSaleInput) => Promise<PaymentRecord>;
+  deletePayment: (payment: PaymentRecord) => Promise<void>;
+  saveExpense: (expense: ExpenseRecord) => Promise<void>;
+  deleteExpense: (id: string) => Promise<void>;
   saveBooking: (booking: Booking) => Promise<void>;
   updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
   deleteBooking: (id: string) => Promise<void>;
@@ -91,6 +116,32 @@ interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+function sortCustomers(list: Customer[]): Customer[] {
+  return [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+function sortLogs(list: SessionLog[]): SessionLog[] {
+  return [...list].sort((a, b) => {
+    const cmp = b.date.localeCompare(a.date);
+    return cmp !== 0 ? cmp : b.createdAt.localeCompare(a.createdAt);
+  });
+}
+
+function sortPayments(list: PaymentRecord[]): PaymentRecord[] {
+  return [...list].sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+}
+
+function sortExpenses(list: ExpenseRecord[]): ExpenseRecord[] {
+  return [...list].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function sortBookings(list: Booking[]): Booking[] {
+  return [...list].sort((a, b) => {
+    const dateCmp = a.date.localeCompare(b.date);
+    return dateCmp !== 0 ? dateCmp : a.timeSlot.localeCompare(b.timeSlot);
+  });
+}
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const repo = useMemo(() => getRepository(), []);
@@ -104,6 +155,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [packages, setPackages] = useState<CustomerPackage[]>([]);
   const [sessionLogs, setSessionLogs] = useState<SessionLog[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [slotOverrides, setSlotOverrides] = useState<SlotOverride[]>([]);
 
@@ -115,6 +167,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       nextPackages,
       nextLogs,
       nextPayments,
+      nextExpenses,
       nextBookings,
       nextOverrides,
     ] = await Promise.all([
@@ -124,6 +177,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       repo.listPackages(),
       repo.listSessionLogs(),
       repo.listPayments(),
+      repo.listExpenses().catch(() => [] as ExpenseRecord[]),
       repo.listBookings(),
       repo.listSlotOverrides(),
     ]);
@@ -133,6 +187,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPackages(nextPackages);
     setSessionLogs(nextLogs);
     setPayments(nextPayments);
+    setExpenses(nextExpenses);
     setBookings(nextBookings);
     setSlotOverrides(nextOverrides);
   }, [repo]);
@@ -144,7 +199,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       (async () => {
         await repo.init();
         await refreshAll();
-        if (active) setReady(true);
+        if (active) {
+          setIsAuthenticated(true);
+          setReady(true);
+        }
       })();
       return () => {
         active = false;
@@ -193,8 +251,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    localStorage.removeItem(AUTH_KEY);
-    sessionStorage.removeItem(AUTH_KEY);
     if (repo.mode === 'cloud') {
       const { auth } = getFirebaseServices();
       await signOut(auth);
@@ -214,7 +270,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const saveService = useCallback(
     async (service: ServiceTemplate) => {
       await repo.saveService(service);
-      setServices(await repo.listServices());
+      setServices((prev) => {
+        const idx = prev.findIndex((s) => s.id === service.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = service;
+          return next;
+        }
+        return [...prev, service];
+      });
     },
     [repo]
   );
@@ -222,7 +286,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const deleteService = useCallback(
     async (id: string) => {
       await repo.deleteService(id);
-      setServices(await repo.listServices());
+      setServices((prev) => prev.filter((s) => s.id !== id));
     },
     [repo]
   );
@@ -230,7 +294,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const saveCustomer = useCallback(
     async (customer: Customer) => {
       await repo.saveCustomer(customer);
-      setCustomers(await repo.listCustomers());
+      const { skinPhotos: _photos, ...light } = customer;
+      const stored = repo.mode === 'cloud' ? light : customer;
+      setCustomers((prev) =>
+        sortCustomers([...prev.filter((c) => c.id !== customer.id), stored])
+      );
     },
     [repo]
   );
@@ -238,7 +306,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const deleteCustomer = useCallback(
     async (id: string) => {
       await repo.deleteCustomer(id);
-      setCustomers(await repo.listCustomers());
+      setCustomers((prev) => prev.filter((c) => c.id !== id));
+      setPackages((prev) => prev.filter((p) => p.customerId !== id));
+      setSessionLogs((prev) => prev.filter((l) => l.customerId !== id));
+      setPayments((prev) => prev.filter((p) => p.customerId !== id));
     },
     [repo]
   );
@@ -261,36 +332,91 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const savePackage = useCallback(
-    async (pkg: CustomerPackage, initialPayment?: Omit<PaymentInput, 'pkg'>) => {
-      await repo.savePackage(pkg);
+    async (
+      pkg: CustomerPackage,
+      initialPayment?: Omit<PaymentInput, 'pkg'>,
+      initialSession?: { technicianName?: string; skinStatusNote?: string }
+    ) => {
+      const tasks: Promise<void>[] = [repo.savePackage(pkg)];
+      let createdPayment: PaymentRecord | null = null;
+      let createdLog: SessionLog | null = null;
+
       if (initialPayment && initialPayment.amount > 0) {
-        const record: PaymentRecord = {
+        const customer = customers.find((c) => c.id === pkg.customerId);
+        createdPayment = {
           id: generateId('pay'),
           packageId: pkg.id,
           customerId: pkg.customerId,
+          customerName: customer?.fullName,
+          type: 'package',
+          itemName: pkg.serviceName,
           amount: initialPayment.amount,
           method: initialPayment.method,
           paidAt: initialPayment.paidAt,
           note: initialPayment.note || 'Thanh toán khi mở gói',
         };
-        await repo.savePayment(record);
-        setPayments(await repo.listPayments());
+        tasks.push(repo.savePayment(createdPayment));
       }
-      setPackages(await repo.listPackages());
+
+      if (initialSession && pkg.usedSessions > 0) {
+        createdLog = {
+          id: generateId('log'),
+          packageId: pkg.id,
+          customerId: pkg.customerId,
+          sessionNumber: 1,
+          date: pkg.purchasedAt,
+          technicianName: initialSession.technicianName?.trim() || undefined,
+          skinStatusNote:
+            initialSession.skinStatusNote?.trim() || 'Thực hiện buổi đầu tiên khi mở gói.',
+          nextSuggestedDate: pkg.nextDueDate,
+          createdAt: new Date().toISOString(),
+        };
+        tasks.push(repo.saveSessionLog(createdLog));
+      }
+
+      await Promise.all(tasks);
+
+      setPackages((prev) => {
+        const exists = prev.some((p) => p.id === pkg.id);
+        return exists ? prev.map((p) => (p.id === pkg.id ? pkg : p)) : [pkg, ...prev];
+      });
+      if (createdPayment) {
+        setPayments((prev) => sortPayments([createdPayment!, ...prev]));
+      }
+      if (createdLog) {
+        setSessionLogs((prev) => sortLogs([createdLog!, ...prev]));
+      }
     },
-    [repo]
+    [repo, customers]
   );
 
   const deletePackage = useCallback(
     async (id: string) => {
       await repo.deletePackage(id);
-      setPackages(await repo.listPackages());
+      setPackages((prev) => prev.filter((p) => p.id !== id));
+      setSessionLogs((prev) => prev.filter((l) => l.packageId !== id));
+      setPayments((prev) => prev.filter((p) => p.packageId !== id));
     },
     [repo]
   );
 
+  const markPackageReminded = useCallback(
+    async (pkgId: string, snoozeDate?: string) => {
+      const target = packages.find((p) => p.id === pkgId);
+      if (!target) return;
+      const updated: CustomerPackage = {
+        ...target,
+        lastRemindedAt: todayISO(),
+        nextDueDate: snoozeDate || target.nextDueDate,
+      };
+      await repo.savePackage(updated);
+      setPackages((prev) => prev.map((p) => (p.id === pkgId ? updated : p)));
+    },
+    [packages, repo]
+  );
+
   const checkinSession = useCallback(
-    async (input: CheckinInput): Promise<CustomerPackage> => {
+    async (input: CheckinInput): Promise<{ pkg: CustomerPackage; log: SessionLog }> => {
       const nextUsed = Math.min(input.pkg.totalSessions, input.pkg.usedSessions + 1);
       const isDone = nextUsed >= input.pkg.totalSessions;
       const computedNextDate =
@@ -301,6 +427,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...input.pkg,
         usedSessions: nextUsed,
         nextDueDate: computedNextDate,
+        lastRemindedAt: undefined,
         status: isDone ? 'completed' : 'active',
       };
 
@@ -316,16 +443,64 @@ export function AppProvider({ children }: { children: ReactNode }) {
         createdAt: new Date().toISOString(),
       };
 
-      await Promise.all([repo.savePackage(updatedPkg), repo.saveSessionLog(log)]);
-      const [nextPkgs, nextLogs] = await Promise.all([
-        repo.listPackages(),
-        repo.listSessionLogs(),
-      ]);
-      setPackages(nextPkgs);
-      setSessionLogs(nextLogs);
-      return updatedPkg;
+      const tasks: Promise<void>[] = [
+        repo.savePackage(updatedPkg),
+        repo.saveSessionLog(log),
+      ];
+
+      if (input.photos && input.photos.length > 0) {
+        for (const p of input.photos) {
+          const photo: CustomerPhoto = {
+            id: generateId('photo'),
+            dataUrl: p.dataUrl,
+            takenAt: input.date,
+            sessionLogId: log.id,
+            tag: p.tag || 'progress',
+            caption: p.caption || `Buổi #${nextUsed} - ${input.pkg.serviceName}`,
+          };
+          tasks.push(repo.saveCustomerPhoto(input.pkg.customerId, photo));
+        }
+      }
+
+      await Promise.all(tasks);
+      setPackages((prev) => prev.map((p) => (p.id === updatedPkg.id ? updatedPkg : p)));
+      setSessionLogs((prev) => sortLogs([log, ...prev]));
+      return { pkg: updatedPkg, log };
     },
     [repo]
+  );
+
+  const undoSessionLog = useCallback(
+    async (log: SessionLog) => {
+      await repo.deleteSessionLog(log.id);
+      const remainingLogs = sessionLogs
+        .filter((l) => l.id !== log.id && l.packageId === log.packageId)
+        .sort((a, b) => b.date.localeCompare(a.date));
+
+      const targetPkg = packages.find((p) => p.id === log.packageId);
+      if (targetPkg) {
+        const nextUsed = Math.max(0, targetPkg.usedSessions - 1);
+        const latestLog = remainingLogs[0];
+        const nextDueDate =
+          latestLog?.nextSuggestedDate ||
+          (latestLog ? addDaysISO(latestLog.date, targetPkg.cycleDays) : targetPkg.purchasedAt);
+        const updatedPkg: CustomerPackage = {
+          ...targetPkg,
+          usedSessions: nextUsed,
+          status:
+            targetPkg.status === 'paused'
+              ? 'paused'
+              : nextUsed >= targetPkg.totalSessions
+                ? 'completed'
+                : 'active',
+          nextDueDate: nextUsed >= targetPkg.totalSessions ? undefined : nextDueDate,
+        };
+        await repo.savePackage(updatedPkg);
+        setPackages((prev) => prev.map((p) => (p.id === updatedPkg.id ? updatedPkg : p)));
+      }
+      setSessionLogs((prev) => prev.filter((l) => l.id !== log.id));
+    },
+    [packages, sessionLogs, repo]
   );
 
   const recordPayment = useCallback(
@@ -338,10 +513,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...input.pkg,
         paidAmount: nextPaid,
       };
+      const customer = customers.find((c) => c.id === input.pkg.customerId);
       const record: PaymentRecord = {
         id: generateId('pay'),
         packageId: input.pkg.id,
         customerId: input.pkg.customerId,
+        customerName: customer?.fullName,
+        type: 'package',
+        itemName: input.pkg.serviceName,
         amount: input.amount,
         method: input.method,
         paidAt: input.paidAt,
@@ -349,13 +528,67 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
 
       await Promise.all([repo.savePackage(updatedPkg), repo.savePayment(record)]);
-      const [nextPkgs, nextPays] = await Promise.all([
-        repo.listPackages(),
-        repo.listPayments(),
-      ]);
-      setPackages(nextPkgs);
-      setPayments(nextPays);
+      setPackages((prev) => prev.map((p) => (p.id === updatedPkg.id ? updatedPkg : p)));
+      setPayments((prev) => sortPayments([record, ...prev]));
       return updatedPkg;
+    },
+    [repo, customers]
+  );
+
+  const recordQuickSale = useCallback(
+    async (input: QuickSaleInput): Promise<PaymentRecord> => {
+      const record: PaymentRecord = {
+        id: generateId('pay'),
+        type: input.type,
+        itemName: input.itemName.trim(),
+        amount: Math.max(0, input.amount),
+        method: input.method,
+        paidAt: input.paidAt,
+        customerId: input.customerId || undefined,
+        customerName: input.customerName?.trim() || undefined,
+        technicianName: input.technicianName?.trim() || undefined,
+        note: input.note?.trim() || undefined,
+      };
+      await repo.savePayment(record);
+      setPayments((prev) => sortPayments([record, ...prev]));
+      return record;
+    },
+    [repo]
+  );
+
+  const deletePayment = useCallback(
+    async (payment: PaymentRecord) => {
+      await repo.deletePayment(payment.id);
+      if (payment.packageId) {
+        const targetPkg = packages.find((p) => p.id === payment.packageId);
+        if (targetPkg) {
+          const updatedPkg: CustomerPackage = {
+            ...targetPkg,
+            paidAmount: Math.max(0, targetPkg.paidAmount - payment.amount),
+          };
+          await repo.savePackage(updatedPkg);
+          setPackages((prev) => prev.map((p) => (p.id === updatedPkg.id ? updatedPkg : p)));
+        }
+      }
+      setPayments((prev) => prev.filter((p) => p.id !== payment.id));
+    },
+    [packages, repo]
+  );
+
+  const saveExpense = useCallback(
+    async (expense: ExpenseRecord) => {
+      await repo.saveExpense(expense);
+      setExpenses((prev) =>
+        sortExpenses([...prev.filter((e) => e.id !== expense.id), expense])
+      );
+    },
+    [repo]
+  );
+
+  const deleteExpense = useCallback(
+    async (id: string) => {
+      await repo.deleteExpense(id);
+      setExpenses((prev) => prev.filter((e) => e.id !== id));
     },
     [repo]
   );
@@ -363,7 +596,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const saveBooking = useCallback(
     async (booking: Booking) => {
       await repo.saveBooking(booking);
-      setBookings(await repo.listBookings());
+      setBookings((prev) =>
+        sortBookings([...prev.filter((b) => b.id !== booking.id), booking])
+      );
     },
     [repo]
   );
@@ -378,7 +613,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         updatedAt: new Date().toISOString(),
       };
       await repo.saveBooking(updated);
-      setBookings(await repo.listBookings());
+      setBookings((prev) => prev.map((b) => (b.id === bookingId ? updated : b)));
     },
     [bookings, repo]
   );
@@ -386,7 +621,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const deleteBooking = useCallback(
     async (id: string) => {
       await repo.deleteBooking(id);
-      setBookings(await repo.listBookings());
+      setBookings((prev) => prev.filter((b) => b.id !== id));
     },
     [repo]
   );
@@ -394,7 +629,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const saveSlotOverride = useCallback(
     async (override: SlotOverride) => {
       await repo.saveSlotOverride(override);
-      setSlotOverrides(await repo.listSlotOverrides());
+      setSlotOverrides((prev) => [
+        ...prev.filter((o) => o.id !== override.id),
+        override,
+      ]);
     },
     [repo]
   );
@@ -414,6 +652,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [bookings]
   );
 
+  const todayBookingsCount = useMemo(() => {
+    const today = todayISO();
+    return bookings.filter(
+      (b) => b.date === today && (b.status === 'confirmed' || b.status === 'pending')
+    ).length;
+  }, [bookings]);
+
   return (
     <AppContext.Provider
       value={{
@@ -429,9 +674,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         packages,
         sessionLogs,
         payments,
+        expenses,
         bookings,
         slotOverrides,
         pendingBookingsCount,
+        todayBookingsCount,
         refreshAll,
         saveSettings,
         saveService,
@@ -443,8 +690,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         deleteCustomerPhoto,
         savePackage,
         deletePackage,
+        markPackageReminded,
         checkinSession,
+        undoSessionLog,
         recordPayment,
+        recordQuickSale,
+        deletePayment,
+        saveExpense,
+        deleteExpense,
         saveBooking,
         updateBookingStatus,
         deleteBooking,

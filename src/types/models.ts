@@ -17,11 +17,21 @@ export interface ServiceTemplate {
   durationMinutes: number;
 }
 
+export interface Technician {
+  id: string;
+  name: string;
+  role?: string;
+  commissionPerSession?: number;
+  active: boolean;
+}
+
 export interface CustomerPhoto {
   id: string;
   dataUrl: string;
   caption?: string;
   takenAt: string;
+  sessionLogId?: string;
+  tag?: 'before' | 'after' | 'progress';
 }
 
 export interface Customer {
@@ -52,14 +62,38 @@ export interface SessionLog {
   createdAt: string;
 }
 
+export type PaymentType = 'package' | 'single_service' | 'product';
+
 export interface PaymentRecord {
   id: string;
-  packageId: string;
-  customerId: string;
+  packageId?: string;
+  customerId?: string;
+  customerName?: string;
+  type?: PaymentType;
+  itemName?: string;
+  technicianName?: string;
   amount: number;
   method: 'cash' | 'transfer';
   paidAt: string;
   note?: string;
+}
+
+export type ExpenseCategory =
+  | 'supplies'
+  | 'rent'
+  | 'utilities'
+  | 'salary'
+  | 'marketing'
+  | 'other';
+
+export interface ExpenseRecord {
+  id: string;
+  title: string;
+  category: ExpenseCategory;
+  amount: number;
+  date: string;
+  note?: string;
+  createdAt: string;
 }
 
 export interface CustomerPackage {
@@ -74,6 +108,7 @@ export interface CustomerPackage {
   paidAmount: number;
   purchasedAt: string;
   nextDueDate?: string;
+  lastRemindedAt?: string;
   status: 'active' | 'completed' | 'paused';
   notes?: string;
 }
@@ -94,6 +129,7 @@ export interface Booking {
   customerName: string;
   customerPhone: string;
   serviceName: string;
+  technicianName?: string;
   note?: string;
   status: BookingStatus;
   source: 'customer_online' | 'admin_manual';
@@ -118,7 +154,7 @@ export interface AppSettings {
   defaultTimeSlots: string[];
   defaultSlotCapacity: number;
   holdSlotOnPending: boolean;
-  adminPinHash?: string;
+  technicians?: Technician[];
 }
 
 export interface NewsArticle {
@@ -141,6 +177,7 @@ export interface ExportDataPayload {
   packages: CustomerPackage[];
   sessionLogs: SessionLog[];
   payments: PaymentRecord[];
+  expenses?: ExpenseRecord[];
   bookings: Booking[];
   slotOverrides: SlotOverride[];
 }

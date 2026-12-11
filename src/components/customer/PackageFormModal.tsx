@@ -4,6 +4,7 @@ import type {
   CustomerPackage,
   ServiceCategory,
   ServiceTemplate,
+  Technician,
 } from '../../types/models';
 import {
   CATEGORY_LABELS,
@@ -17,9 +18,12 @@ interface PackageFormModalProps {
   onClose: () => void;
   customerId: string;
   services: ServiceTemplate[];
+  technicians?: Technician[];
+  initial?: CustomerPackage | null;
   onSave: (
     pkg: CustomerPackage,
-    initialPayment?: { amount: number; method: 'cash' | 'transfer'; paidAt: string; note?: string }
+    initialPayment?: { amount: number; method: 'cash' | 'transfer'; paidAt: string; note?: string },
+    initialSession?: { technicianName?: string; skinStatusNote?: string }
   ) => Promise<void>;
 }
 
@@ -28,6 +32,8 @@ export function PackageFormModal({
   onClose,
   customerId,
   services,
+  technicians = [],
+  initial,
   onSave,
 }: PackageFormModalProps) {
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
@@ -39,11 +45,33 @@ export function PackageFormModal({
   const [paidAmount, setPaidAmount] = useState(1500000);
   const [method, setMethod] = useState<'cash' | 'transfer'>('transfer');
   const [purchasedAt, setPurchasedAt] = useState(todayISO());
+  const [nextDueDate, setNextDueDate] = useState(todayISO());
+  const [doFirstSessionNow, setDoFirstSessionNow] = useState(true);
+  const [firstTechName, setFirstTechName] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const isEditing = Boolean(initial);
+  const activeTechs = technicians.filter((t) => t.active);
+
   useEffect(() => {
     if (!open) return;
+    if (initial) {
+      setSelectedTemplateId('');
+      setServiceName(initial.serviceName);
+      setCategory(initial.category);
+      setCycleDays(initial.cycleDays);
+      setTotalSessions(initial.totalSessions);
+      setTotalPrice(initial.totalPrice);
+      setPaidAmount(initial.paidAmount);
+      setPurchasedAt(initial.purchasedAt);
+      setNextDueDate(initial.nextDueDate || '');
+      setDoFirstSessionNow(false);
+      setFirstTechName('');
+      setNotes(initial.notes || '');
+      return;
+    }
+
     const first = services[0];
     if (first) {
       setSelectedTemplateId(first.id);
@@ -57,9 +85,13 @@ export function PackageFormModal({
       setSelectedTemplateId('');
       setServiceName('');
     }
-    setPurchasedAt(todayISO());
+    const today = todayISO();
+    setPurchasedAt(today);
+    setNextDueDate(today);
+    setDoFirstSessionNow(true);
+    setFirstTechName(activeTechs[0]?.name || '');
     setNotes('');
-  }, [open, services]);
+  }, [open, initial, services]);
 
   const handleTemplateChange = (id: string) => {
     setSelectedTemplateId(id);
@@ -79,26 +111,71 @@ export function PackageFormModal({
     if (!serviceName.trim()) return;
     setSaving(true);
     try {
-      const safePaid = Math.min(totalPrice, Math.max(0, paidAmount));
+      const safeSessions = Math.max(1, totalSessions);
+      const safeCycle = Math.max(1, cycleDays);
+      const safePrice = Math.max(0, totalPrice);
+
+      if (initial) {
+        const clampedUsed = Math.min(safeSessions, initial.usedSessions);
+        const isDone = clampedUsed >= safeSessions;
+        const updatedPkg: CustomerPackage = {
+          ...initial,
+          serviceName: serviceName.trim(),
+          category,
+          cycleDays: safeCycle,
+          totalSessions: safeSessions,
+          usedSessions: clampedUsed,
+          totalPrice: safePrice,
+          paidAmount: Math.min(safePrice, initial.paidAmount),
+          purchasedAt,
+          nextDueDate: isDone ? undefined : nextDueDate || initial.nextDueDate,
+          status:
+            initial.status === 'paused'
+              ? 'paused'
+              : isDone
+                ? 'completed'
+                : 'active',
+          notes: notes.trim() || undefined,
+        };
+        await onSave(updatedPkg);
+        onClose();
+        return;
+      }
+
+      const safePaid = Math.min(safePrice, Math.max(0, paidAmount));
+      const usedNow = doFirstSessionNow ? 1 : 0;
+      const isDoneImmediately = usedNow >= safeSessions;
+      const computedNextDue = isDoneImmediately
+        ? undefined
+        : doFirstSessionNow
+          ? addDaysISO(purchasedAt, safeCycle)
+          : purchasedAt;
+
       const pkg: CustomerPackage = {
         id: generateId('pkg'),
         customerId,
         serviceName: serviceName.trim(),
         category,
-        cycleDays: Math.max(1, cycleDays),
-        totalSessions: Math.max(1, totalSessions),
-        usedSessions: 0,
-        totalPrice: Math.max(0, totalPrice),
+        cycleDays: safeCycle,
+        totalSessions: safeSessions,
+        usedSessions: usedNow,
+        totalPrice: safePrice,
         paidAmount: safePaid,
         purchasedAt,
-        nextDueDate: addDaysISO(purchasedAt, Math.max(1, cycleDays)),
-        status: 'active',
+        nextDueDate: computedNextDue,
+        status: isDoneImmediately ? 'completed' : 'active',
         notes: notes.trim() || undefined,
       };
       await onSave(
         pkg,
         safePaid > 0
           ? { amount: safePaid, method, paidAt: purchasedAt, note: 'Thanh toán khi mở gói' }
+          : undefined,
+        doFirstSessionNow
+          ? {
+              technicianName: firstTechName.trim() || undefined,
+              skinStatusNote: 'Thực hiện buổi #1 ngay khi mở gói.',
+            }
           : undefined
       );
       onClose();
@@ -108,9 +185,13 @@ export function PackageFormModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Thêm gói dịch vụ mới">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={isEditing ? 'Chỉnh sửa gói dịch vụ' : 'Thêm gói dịch vụ mới'}
+    >
       <form onSubmit={handleSubmit} className="space-y-3.5">
-        {services.length > 0 && (
+        {!isEditing && services.length > 0 && (
           <div>
             <label className="block text-xs font-semibold text-spa-plum mb-1">
               Chọn nhanh từ danh mục dịch vụ
@@ -200,57 +281,129 @@ export function PackageFormModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              Tổng giá gói (VNĐ)
-            </label>
-            <input
-              type="number"
-              min={0}
-              step={50000}
-              value={totalPrice}
-              onChange={(e) => setTotalPrice(Number(e.target.value))}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm"
-            />
+        {isEditing ? (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-spa-plum mb-1">
+                Tổng giá gói (VNĐ)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={50000}
+                value={totalPrice}
+                onChange={(e) => setTotalPrice(Number(e.target.value))}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-spa-plum mb-1">
+                Ngày hẹn tiếp theo
+              </label>
+              <input
+                type="date"
+                value={nextDueDate}
+                onChange={(e) => setNextDueDate(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-spa-border text-sm"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              Đã thanh toán trước
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={totalPrice}
-              step={50000}
-              value={paidAmount}
-              onChange={(e) => setPaidAmount(Number(e.target.value))}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm"
-            />
-          </div>
-        </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-spa-plum mb-1">
+                  Tổng giá gói (VNĐ)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={50000}
+                  value={totalPrice}
+                  onChange={(e) => setTotalPrice(Number(e.target.value))}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-spa-plum mb-1">
+                  Đã thanh toán trước
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={totalPrice}
+                  step={50000}
+                  value={paidAmount}
+                  onChange={(e) => setPaidAmount(Number(e.target.value))}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm"
+                />
+              </div>
+            </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-spa-plum mb-1">
-            Hình thức thanh toán
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            {(['transfer', 'cash'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setMethod(m)}
-                className={`py-2 rounded-xl text-xs font-semibold border transition-colors ${
-                  method === m
-                    ? 'bg-spa-rose-soft border-spa-rose text-spa-rose-deep'
-                    : 'bg-white border-spa-border text-spa-muted'
-                }`}
-              >
-                {m === 'transfer' ? 'Chuyển khoản' : 'Tiền mặt'}
-              </button>
-            ))}
-          </div>
-        </div>
+            <div>
+              <label className="block text-xs font-semibold text-spa-plum mb-1">
+                Hình thức thanh toán
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {(['transfer', 'cash'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMethod(m)}
+                    className={`py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                      method === m
+                        ? 'bg-spa-rose-soft border-spa-rose text-spa-rose-deep'
+                        : 'bg-white border-spa-border text-spa-muted'
+                    }`}
+                  >
+                    {m === 'transfer' ? 'Chuyển khoản' : 'Tiền mặt'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-spa-cream border border-spa-border space-y-2">
+              <label className="flex items-center gap-2 text-xs font-semibold text-spa-plum cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={doFirstSessionNow}
+                  onChange={(e) => setDoFirstSessionNow(e.target.checked)}
+                  className="w-4 h-4 accent-spa-rose"
+                />
+                <span>Thực hiện luôn buổi #1 hôm nay (tự trừ 1 buổi & hẹn chu kỳ)</span>
+              </label>
+
+              {doFirstSessionNow && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-spa-muted mb-1">
+                    KTV thực hiện buổi #1 (tùy chọn)
+                  </label>
+                  {activeTechs.length > 0 ? (
+                    <select
+                      value={firstTechName}
+                      onChange={(e) => setFirstTechName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
+                    >
+                      <option value="">-- Chọn KTV --</option>
+                      {activeTechs.map((t) => (
+                        <option key={t.id} value={t.name}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      value={firstTechName}
+                      onChange={(e) => setFirstTechName(e.target.value)}
+                      placeholder="VD: KTV Lan"
+                      className="w-full px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          </>
+        )}
 
         <div>
           <label className="block text-xs font-semibold text-spa-plum mb-1">
@@ -277,7 +430,7 @@ export function PackageFormModal({
             disabled={saving}
             className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
           >
-            {saving ? 'Đang lưu...' : 'Tạo gói dịch vụ'}
+            {saving ? 'Đang lưu...' : isEditing ? 'Lưu thay đổi' : 'Tạo gói dịch vụ'}
           </button>
         </div>
       </form>

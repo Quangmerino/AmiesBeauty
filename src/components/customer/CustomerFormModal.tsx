@@ -1,14 +1,21 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Camera, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { AlertTriangle, Camera, Trash2 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import type { Customer, CustomerPhoto } from '../../types/models';
-import { SKIN_CONDITION_PRESETS, generateId, todayISO } from '../../utils/format';
+import {
+  SKIN_CONDITION_PRESETS,
+  generateId,
+  normalizePhone,
+  todayISO,
+} from '../../utils/format';
 import { compressImageFile } from '../../utils/image';
 
 interface CustomerFormModalProps {
   open: boolean;
   onClose: () => void;
   initial?: Customer;
+  initialPhotos?: CustomerPhoto[];
+  existingCustomers?: Customer[];
   onSave: (customer: Customer) => Promise<void>;
 }
 
@@ -16,6 +23,8 @@ export function CustomerFormModal({
   open,
   onClose,
   initial,
+  initialPhotos,
+  existingCustomers = [],
   onSave,
 }: CustomerFormModalProps) {
   const [fullName, setFullName] = useState('');
@@ -44,9 +53,17 @@ export function CustomerFormModal({
     setTreatmentProtocol(initial?.treatmentProtocol || '');
     setHomecareNotes(initial?.homecareNotes || '');
     setDeviceSettings(initial?.deviceSettings || '');
-    setSkinPhotos(initial?.skinPhotos || []);
+    setSkinPhotos(initialPhotos ?? initial?.skinPhotos ?? []);
     setCustomTag('');
-  }, [open, initial]);
+  }, [open, initial, initialPhotos]);
+
+  const duplicateCustomer = useMemo(() => {
+    const clean = normalizePhone(phone);
+    if (clean.length < 8) return undefined;
+    return existingCustomers.find(
+      (c) => c.id !== initial?.id && normalizePhone(c.phone) === clean
+    );
+  }, [phone, existingCustomers, initial?.id]);
 
   const toggleTag = (tag: string) => {
     setSkinConditions((prev) =>
@@ -75,9 +92,10 @@ export function CustomerFormModal({
           id: generateId('photo'),
           dataUrl,
           takenAt: todayISO(),
+          tag: 'before',
         });
       }
-      setSkinPhotos((prev) => [...prev, ...added]);
+      setSkinPhotos((prev) => [...added, ...prev]);
     } finally {
       setUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -87,6 +105,14 @@ export function CustomerFormModal({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !phone.trim()) return;
+    if (
+      duplicateCustomer &&
+      !window.confirm(
+        `Số điện thoại ${phone} đã thuộc về khách "${duplicateCustomer.fullName}". Bạn vẫn muốn lưu hồ sơ mới?`
+      )
+    ) {
+      return;
+    }
     setSaving(true);
     try {
       const now = new Date().toISOString();
@@ -145,6 +171,15 @@ export function CustomerFormModal({
             />
           </div>
         </div>
+
+        {duplicateCustomer && (
+          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2 text-xs text-amber-800">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+            <span>
+              SĐT này đã tồn tại trong hồ sơ của <strong>{duplicateCustomer.fullName}</strong>.
+            </span>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
