@@ -37,8 +37,7 @@ export function DashboardPage() {
     customers,
     packages,
     payments,
-    bookings,
-    todayBookingsCount,
+    appointments,
     markPackageReminded,
   } = useApp();
   const { showToast } = useToast();
@@ -84,9 +83,10 @@ export function DashboardPage() {
   );
 
   const allReminders = useMemo(
-    () => buildReminders(customers, validPackages, bookings),
-    [customers, validPackages, bookings]
+    () => buildReminders(customers, validPackages, []),
+    [customers, validPackages]
   );
+  const todayAppointmentsCount = appointments.filter((a) => a.date === today && a.status === 'planned').length;
 
   const visibleReminders = useMemo(
     () => (showReminded ? allReminders : allReminders.filter((r) => !r.remindedToday)),
@@ -293,9 +293,9 @@ export function DashboardPage() {
             <span className="text-xs font-medium text-spa-muted">Lịch hẹn hôm nay</span>
             <CalendarClock className="w-4 h-4 text-spa-rose" />
           </div>
-          <p className="text-2xl font-bold text-spa-plum">{todayBookingsCount}</p>
+          <p className="text-2xl font-bold text-spa-plum">{todayAppointmentsCount}</p>
           <p className="text-[11px] text-spa-rose-deep font-medium">
-            Xem lịch theo khung giờ →
+            Xem lịch nhắc nội bộ →
           </p>
         </Card>
 

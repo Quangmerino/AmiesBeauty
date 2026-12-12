@@ -29,6 +29,8 @@ import type {
   ServiceTemplate,
   SessionLog,
   SlotOverride,
+  SpaAppointment,
+  SpaProduct,
 } from '../types/models';
 import { getFirebaseServices } from '../services/firebase/config';
 import { getRepository } from '../services/repository';
@@ -81,6 +83,8 @@ interface AppContextValue {
   expenses: ExpenseRecord[];
   bookings: Booking[];
   slotOverrides: SlotOverride[];
+  appointments: SpaAppointment[];
+  products: SpaProduct[];
   pendingBookingsCount: number;
   todayBookingsCount: number;
 
@@ -111,6 +115,10 @@ interface AppContextValue {
   updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
   deleteBooking: (id: string) => Promise<void>;
   saveSlotOverride: (override: SlotOverride) => Promise<void>;
+  saveAppointment: (appointment: SpaAppointment) => Promise<void>;
+  deleteAppointment: (id: string) => Promise<void>;
+  saveProduct: (product: SpaProduct) => Promise<void>;
+  deleteProduct: (id: string) => Promise<void>;
   exportData: () => Promise<ExportDataPayload>;
   importData: (payload: ExportDataPayload) => Promise<void>;
 }
@@ -158,6 +166,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [slotOverrides, setSlotOverrides] = useState<SlotOverride[]>([]);
+  const [appointments, setAppointments] = useState<SpaAppointment[]>([]);
+  const [products, setProducts] = useState<SpaProduct[]>([]);
 
   const refreshAll = useCallback(async () => {
     const [
@@ -170,6 +180,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       nextExpenses,
       nextBookings,
       nextOverrides,
+      nextAppointments,
+      nextProducts,
     ] = await Promise.all([
       repo.getSettings(),
       repo.listServices(),
@@ -180,6 +192,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       repo.listExpenses().catch(() => [] as ExpenseRecord[]),
       repo.listBookings(),
       repo.listSlotOverrides(),
+      repo.listAppointments(),
+      repo.listProducts(),
     ]);
     setSettings(nextSettings);
     setServices(nextServices);
@@ -190,6 +204,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setExpenses(nextExpenses);
     setBookings(nextBookings);
     setSlotOverrides(nextOverrides);
+    setAppointments(nextAppointments);
+    setProducts(nextProducts);
   }, [repo]);
 
   useEffect(() => {
@@ -637,6 +653,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [repo]
   );
 
+  const saveAppointment = useCallback(async (value: SpaAppointment) => {
+    await repo.saveAppointment(value);
+    setAppointments((prev) => [...prev.filter((a) => a.id !== value.id), value].sort((a,b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`)));
+  }, [repo]);
+  const deleteAppointment = useCallback(async (id: string) => {
+    await repo.deleteAppointment(id);
+    setAppointments((prev) => prev.filter((a) => a.id !== id));
+  }, [repo]);
+  const saveProduct = useCallback(async (value: SpaProduct) => {
+    await repo.saveProduct(value);
+    setProducts((prev) => [...prev.filter((p) => p.id !== value.id), value]);
+  }, [repo]);
+  const deleteProduct = useCallback(async (id: string) => {
+    await repo.deleteProduct(id);
+    setProducts((prev) => prev.filter((p) => p.id !== id));
+  }, [repo]);
+
   const exportData = useCallback(() => repo.exportAll(), [repo]);
 
   const importData = useCallback(
@@ -677,6 +710,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         expenses,
         bookings,
         slotOverrides,
+        appointments,
+        products,
         pendingBookingsCount,
         todayBookingsCount,
         refreshAll,
@@ -702,6 +737,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         updateBookingStatus,
         deleteBooking,
         saveSlotOverride,
+        saveAppointment,
+        deleteAppointment,
+        saveProduct,
+        deleteProduct,
         exportData,
         importData,
       }}

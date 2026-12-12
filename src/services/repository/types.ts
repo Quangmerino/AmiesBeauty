@@ -10,6 +10,8 @@ import type {
   ServiceTemplate,
   SessionLog,
   SlotOverride,
+  SpaAppointment,
+  SpaProduct,
 } from '../../types/models';
 
 export interface DataRepository {
@@ -64,6 +66,13 @@ export interface DataRepository {
   // Slot Overrides
   listSlotOverrides(date?: string): Promise<SlotOverride[]>;
   saveSlotOverride(override: SlotOverride): Promise<void>;
+
+  listAppointments(): Promise<SpaAppointment[]>;
+  saveAppointment(appointment: SpaAppointment): Promise<void>;
+  deleteAppointment(id: string): Promise<void>;
+  listProducts(): Promise<SpaProduct[]>;
+  saveProduct(product: SpaProduct): Promise<void>;
+  deleteProduct(id: string): Promise<void>;
 
   // Backup / Restore
   exportAll(): Promise<ExportDataPayload>;

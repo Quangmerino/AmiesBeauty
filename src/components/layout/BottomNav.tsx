@@ -6,15 +6,12 @@ import {
   Wallet,
   Settings,
 } from 'lucide-react';
-import { useApp } from '../../store/AppContext';
 
 export function BottomNav() {
-  const { todayBookingsCount, pendingBookingsCount } = useApp();
-  const bookingBadge = pendingBookingsCount > 0 ? pendingBookingsCount : todayBookingsCount;
 
   const navItems = [
     { to: '/', label: 'Tổng quan', icon: LayoutDashboard, end: true },
-    { to: '/bookings', label: 'Lịch hẹn', icon: CalendarClock, badge: bookingBadge },
+    { to: '/bookings', label: 'Lịch hẹn', icon: CalendarClock },
     { to: '/customers', label: 'Khách hàng', icon: Users },
     { to: '/finance', label: 'Doanh thu', icon: Wallet },
     { to: '/settings', label: 'Cài đặt', icon: Settings },
@@ -46,11 +43,6 @@ export function BottomNav() {
                     }`}
                   >
                     <Icon className="w-5 h-5" />
-                    {item.badge && item.badge > 0 ? (
-                      <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-spa-rose-deep text-white text-[9px] font-bold flex items-center justify-center">
-                        {item.badge > 9 ? '9+' : item.badge}
-                      </span>
-                    ) : null}
                   </div>
                   <span className="mt-0.5 truncate max-w-full">{item.label}</span>
                 </>
