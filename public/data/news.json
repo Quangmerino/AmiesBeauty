@@ -1,68 +1,568 @@
 {
-  "updatedAt": "2026-12-10T06:00:00.000Z",
+  "updatedAt": "2026-12-11T11:56:13.563Z",
   "articles": [
     {
-      "id": "seed_derm_1",
-      "title": "Phác đồ phục hồi hàng rào bảo vệ da nhạy cảm sau peel và laser",
-      "summary": "Hướng dẫn lựa chọn hoạt chất Panthenol (B5), Ceramide và Hyaluronic Acid giúp làm dịu nhanh tình trạng đỏ rát và tái tạo biểu bì an toàn.",
-      "url": "https://suckhoedoisong.vn/lam-dep.htm",
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Tối 11/12: Hai anh em bị bắt sau vụ dùng gạch bê tông đánh chết người, bất ngờ nguồn cơn gây án",
+      "summary": "SKĐS - Chỉ vì mâu thuẫn bộc phát sau khi dừng xe ven đường, hai đối tượng tại thành phố Bắc Ninh đã dùng gạch bê tông và tay không hành hung khiến một người đàn ông tử vong tại phư",
+      "url": "https://suckhoedoisong.vn/toi-11-12-hai-anh-em-bi-bat-sau-vu-dung-gach-be-tong-danh-chet-nguoi-bat-ngo-nguon-con-gay-an-169261211184117396.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/danh-17969893563301011747786-0-0-373-597-crop-17969893612821242333018.jpg",
       "sourceName": "Sức khỏe & Đời sống",
       "category": "dermatology",
-      "publishedAt": "2026-12-10T05:30:00.000Z"
+      "publishedAt": "2026-12-11T11:46:00.000Z"
     },
     {
-      "id": "seed_derm_2",
-      "title": "Lưu ý quan trọng khi điều trị mụn viêm và ngăn ngừa sẹo rỗ",
-      "summary": "Các chuyên gia da liễu khuyến cáo không tự ý nặn mụn tại nhà khi nhân mụn chưa gom cồi, kết hợp ánh sáng sinh học xanh giúp giảm viêm hiệu quả.",
-      "url": "https://www.aad.org/public/diseases/acne",
-      "sourceName": "AAD Dermatology",
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Bỏ quy định ủy quyền nhận lương hưu giới hạn 12 tháng",
+      "summary": "Theo một số điều sửa đổi, bổ sung Luật Bảo hiểm, Quốc hội đã bỏ quy định văn bản ủy quyền có hiệu lực tối đa 12 tháng; chỉ quy định hình thức chi trả lương hưu và trợ cấp BHXH “thô",
+      "url": "https://suckhoedoisong.vn/bo-quy-dinh-uy-quyen-nhan-luong-huu-gioi-han-12-thang-169261211183301758.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/luong-17969888431181164712294-17-0-484-747-crop-17969888486261647050229.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
       "category": "dermatology",
-      "publishedAt": "2026-12-09T14:00:00.000Z"
+      "publishedAt": "2026-12-11T11:45:00.000Z"
     },
     {
-      "id": "seed_derm_3",
-      "title": "Triệt lông Diode Laser: Khoảng cách chu kỳ bao nhiêu ngày là tối ưu?",
-      "summary": "Chu kỳ nang lông phát triển theo pha Anagen khác nhau ở từng vùng cơ thể; duy trì lịch hẹn 25-30 ngày giúp đạt hiệu quả triệt sạch bền vững.",
-      "url": "https://dermnetnz.org/",
-      "sourceName": "DermNet NZ",
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Bữa ăn 4,8 triệu đồng cho 16 người gây xôn xao, đơn vị phục vụ tiệc lên tiếng",
+      "summary": "SKĐS - Chính quyền phường Mũi Né đã thông tin kết quả xác minh ban đầu vụ bữa ăn gần 4,8 triệu đồng gây tranh cãi.",
+      "url": "https://suckhoedoisong.vn/bua-an-48-trieu-dong-cho-16-nguoi-gay-xon-xao-don-vi-phuc-vu-tiec-len-tieng-169261211182425261.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/bua-com-16-ng-4-6-trieu-17969881178571109125767-0-97-1080-1825-crop-17969881208361686315506.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
       "category": "dermatology",
-      "publishedAt": "2026-12-08T09:00:00.000Z"
+      "publishedAt": "2026-12-11T11:27:00.000Z"
     },
     {
-      "id": "seed_nail_1",
-      "title": "Xu hướng Nail Mắt Mèo Hồng Thạch & Chrome Ngọc Trai 2026",
-      "summary": "Kiểu móng gel trong veo kết hợp hiệu ứng mắt mèo ánh nhũ mịn và đầu móng French mảnh đang được khách hàng trẻ yêu thích nhất tại các salon.",
-      "url": "https://www.allure.com/skin-care",
-      "sourceName": "Allure Beauty",
-      "category": "nail",
-      "publishedAt": "2026-12-10T03:00:00.000Z"
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Tự uống thuốc giảm đau trước khi xăm, chàng trai ngừng tim trên giường",
+      "summary": "Nam thanh niên Thái Lan tự ý uống Tramadol để giảm đau khi xăm hình, bất ngờ ngừng thở, ngừng tim, nguy kịch.",
+      "url": "https://suckhoedoisong.vn/tu-uong-thuoc-giam-dau-truoc-khi-xam-chang-trai-ngung-tim-tren-giuong-169261211172131078.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/dt-ngung-1796984469837580188746-0-0-1080-1728-crop-1796984477564580364828.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T11:25:00.000Z"
     },
     {
-      "id": "seed_nail_2",
-      "title": "Glazed Donut & Milky Nails: Gam màu trung tính tôn da tay",
-      "summary": "Tone trắng sữa, hồng phấn pastel và beige trong giúp bàn tay trông thanh thoát, phù hợp cả đi làm lẫn dự tiệc cuối năm.",
-      "url": "https://www.byrdie.com/nails-4628408",
-      "sourceName": "Byrdie Nails",
-      "category": "nail",
-      "publishedAt": "2026-12-09T10:00:00.000Z"
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Thủ tướng: Đổi mới sáng tạo là yếu tố quyết định hưng thịnh quốc gia",
+      "summary": "SKĐS - Khởi nghiệp dựa trên khoa học, công nghệ, đổi mới sáng tạo và chuyển đổi số được xác định là chiến lược quốc gia dài hạn.",
+      "url": "https://suckhoedoisong.vn/thu-tuong-doi-moi-sang-tao-la-yeu-to-quyet-dinh-hung-thinh-quoc-gia-169261211170849376.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/17969804794495363703194895083985g4889694199560623205403109297bcae3bac251a6e2c4c881a7-1796983305428709808588-18-0-1618-2560-crop-17969836725242119678722.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T11:15:00.000Z"
     },
     {
-      "id": "seed_lash_1",
-      "title": "Mi Thiết Kế Wet Look & Anime Lash: Tự nhiên nhưng vẫn sắc nét",
-      "summary": "Kỹ thuật phối sợi chụm tạo hiệu ứng ướt nhẹ giúp đôi mắt to tròn mà không gây nặng mí, giữ nếp bền 3-4 tuần.",
-      "url": "https://www.allure.com/makeup",
-      "sourceName": "Allure Beauty",
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Dược Vương: Từ phân phối dược phẩm đến kiến tạo chuỗi cung ứng không rủi ro",
+      "summary": "Dược Vương – MedKing đồng hành hóa giải rủi ro, giúp nhà thuốc tối ưu vận hành, an tâm kinh doanh và phát triển bền vững.",
+      "url": "https://suckhoedoisong.vn/duoc-vuong-tu-phan-phoi-duoc-pham-den-kien-tao-chuoi-cung-ung-khong-rui-ro-169261211180921277.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/1-1796987131002599349177-54-0-1334-2048-crop-1796987327053491738970.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T11:10:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Cảnh sát PCCC xuyên đêm giải cứu bé gái mắc kẹt trong thang máy",
+      "summary": "SKĐS - Lực lượng Cảnh sát PCCC xuyên đêm giải cứu thành công bé gái mắc kẹt trong thang máy tại nhà dân ở TPHCM.",
+      "url": "https://suckhoedoisong.vn/canh-sat-pccc-xuyen-dem-giai-cuu-be-gai-mac-ket-trong-thang-may-169261211180833291.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/1796984837704-281487139447722020-6446565478271358138-e4710a62d02ac55eccfeb875ac75a208-1796987273594909245212-891-75-1645-1282-crop-17969872811971548988797.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T11:10:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Kết quả xổ số Vietlott hôm nay 11/12 - Vietlott 11/12 - Xổ số Mega 6/45 ngày 11/12",
+      "summary": "Trực tiếp kết quả xổ số Vietlott hôm nay Thứ Sáu ngày 11/12/2026, Vietlott 11/12, kết quả Vietlott Mega 6/45 11/12, xổ số Mega 6/45 11/12, link xem KQXS Vietlott hôm nay.",
+      "url": "https://suckhoedoisong.vn/ket-qua-xo-so-vietlott-hom-nay-11-12-vietlott-11-12-xo-so-mega-6-45-ngay-11-12-169261210103709361.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/8/vietlott-645-17846419136251560408501-0-55-562-954-crop-1796702023718417112612.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T11:06:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Xúc động cụ ông U90 cười tít mắt khi được con trai 50 tuổi âu yếm,chăm sóc",
+      "summary": "SKĐS - Người con đi làm về lúc nửa đêm, nằm làm gối cho bố U90 rồi âu yếm trò chuyện.",
+      "url": "https://suckhoedoisong.vn/xuc-dong-cu-ong-u90-cuoi-tit-mat-khi-duoc-con-trai-50-tuoi-au-yemcham-soc-169261211164245016.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/anh-chup-man-hinh-2026-12-11-luc-16-41-11-17969820754671373679210-150-0-713-900-crop-17969820853981168634323.png",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T11:00:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Sau đột quỵ không muốn tập phục hồi, gia đình cần làm gì?",
+      "summary": "SKĐS - Người sau đột quỵ ít nói, mất hứng thú và ngại tập phục hồi có thể gặp vấn đề tâm lý cần được đánh giá và hỗ trợ từ phía gia đình.",
+      "url": "https://suckhoedoisong.vn/sau-dot-quy-khong-muon-tap-phuc-hoi-gia-dinh-can-lam-gi-169261207080832345.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/7/huc-hoi-sau-dot-quy-can-quan-tam-dong-thoi-den-kha-nang-van-dong-va-suc-khoe-tinh-than-cua-nguoi-benh-17966056166731782211528-0-0-941-1506-crop-1796605665444194378969.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T11:00:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "200.000 ca đột quỵ mỗi năm: Việt Nam đặt mục tiêu nâng chất lượng mạng lưới điều trị",
+      "summary": "SKĐS - Mỗi năm Việt Nam ghi nhận 200.000 ca đột quỵ, ngành Y tế đặt mục tiêu phát triển hệ thống chăm sóc đồng bộ, nâng cao tiếp khả năng cấp cứu và điều trị kịp thời cho người bện",
+      "url": "https://suckhoedoisong.vn/200000-ca-dot-quy-moi-nam-viet-nam-dat-muc-tieu-nang-chat-luong-mang-luoi-dieu-tri-169261211174413917.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/edit-screenshot-2026-12-11-at-52851pm-1796985050296648889114-0-0-1051-1681-crop-17969858321931223546121.png",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:58:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Lịch thi đấu bóng đá hôm nay ngày 11/12 - 12/12: Nhiều trận cầu hấp dẫn",
+      "summary": "SKĐS - Lịch thi đấu bóng đá hôm nay ngày 11/12 - 12/12 có nhiều trận cầu hấp dẫn diễn ra trên các sân cỏ Việt Nam và thế giới.",
+      "url": "https://suckhoedoisong.vn/lich-thi-dau-bong-da-hom-nay-ngay-11-12-12-12-nhieu-tran-cau-hap-dan-169261211174546104.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/lich-thi-dau-bong-da-hom-nay-ngay-11-12-12-12-1796985693327800528145-0-36-423-713-crop-17969858045321724131553.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:48:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Chạy đua với tử thần, cảnh sát cứu người giữa dòng sông Hồng",
+      "summary": "SKĐS - Chỉ sau 5 phút triển khai, cảnh sát cứu nạn đã đưa người đuối nước dưới chân cầu Vĩnh Tuy lên ca nô an toàn.",
+      "url": "https://suckhoedoisong.vn/chay-dua-voi-tu-than-canh-sat-cuu-nguoi-giua-dong-song-hong-169261211174016426.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/179698384117214993295749810107397863950634403041503a71d7d2b8b82bb13cddfdfdee387fb9d-17969852070601015318496-36-0-436-640-crop-1796985220724914228447.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:48:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Miền Bắc cuối tuần tăng nhiệt nhẹ trước khi chuyển rét sâu",
+      "summary": "SKĐS - Dự báo 2 ngày cuối tuần, nhiệt độ miền Bắc tăng nhẹ do không khí lạnh suy yếu, trời hửng nắng nhẹ với mức nhiệt 17-20 độ.",
+      "url": "https://suckhoedoisong.vn/mien-bac-cuoi-tuan-tang-nhiet-nhe-truoc-khi-chuyen-ret-sau-169261211173202084.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/z7184392704945d3ae85782d900330c2937689f07c1234-1796985054749353250228-54-0-1654-2560-crop-1796985081446665345629.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:47:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "BVĐK Thủ Đức lên tiếng về thông tin 'gãy chân trái, bó bột chân phải'",
+      "summary": "SKĐS - Trước thông tin lan truyền trên mạng xã hội về việc người bệnh bị gãy chân trái nhưng được bó bột chân phải, Bệnh viện Đa khoa Thủ Đức (TPHCM) khẳng định hình ảnh trong bài ",
+      "url": "https://suckhoedoisong.vn/bvdk-thu-duc-len-tieng-ve-thong-tin-gay-chan-trai-bo-bot-chan-phai-169261211171958794.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/gay-1796984161197670394147-646-0-1006-576-crop-17969842131571328304560.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:47:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Taxi cố chen lên khi gặp xe Công an trên đường hẹp, ai phải nhường đường?",
+      "summary": "SKĐS - Từ clip taxi cố chen lên khiến xe Công an phải lùi lại, Cục CSGT làm rõ quy định nhường đường khi tránh xe ngược chiều.",
+      "url": "https://suckhoedoisong.vn/taxi-co-chen-len-khi-gap-xe-cong-an-tren-duong-hep-ai-phai-nhuong-duong-1692612111737511.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/edit-anh-chup-man-hinh-2026-12-11-172450-17969854108931987637775-48-0-491-709-crop-17969854476511106081887.png",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:46:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Đã quy tập hơn 1.200 hài cốt liệt sĩ tại Công viên Lê Thị Riêng",
+      "summary": "SKĐS - Lực lượng chức năng đã quy tập được 1.238 hài cốt liệt sĩ tại Công viên Lê Thị Riêng. Công tác tìm kiếm đang được tiếp tục.",
+      "url": "https://suckhoedoisong.vn/da-quy-tap-hon-1200-hai-cot-liet-si-tai-cong-vien-le-thi-rieng-169261211173340028.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/ls-2-1796984986444301700158-4-0-1604-2560-crop-17969850682421026612598.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:46:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "TPHCM: Hơn 11.000 đơn vị chậm đóng BHXH, BHYT… đã bị mời làm việc",
+      "summary": "SKĐS - BHXH TPHCM đã chuyển 157 hồ sơ sang Viện kiểm sát nhân dân khu vực để xem xét, xử lý theo thẩm quyền.",
+      "url": "https://suckhoedoisong.vn/tphcm-hon-11000-don-vi-cham-dong-bhxh-bhyt-da-bi-moi-lam-viec-16926121117141452.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/hinh-bhxh-1796983882317414604278-0-86-630-1094-crop-17969839862451388148131.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:44:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Kết quả xổ số miền Bắc hôm nay ngày 11/12 - XSMB 11/12",
+      "summary": "Kết quả xổ số miền Bắc hôm nay, trực tiếp kết quả xổ số miền Bắc Thứ Sáu ngày 11/12/2026, link xem kết quả XSMB hôm nay, XSMB 11/12, KQXSMB ngày 11/12.",
+      "url": "https://suckhoedoisong.vn/ket-qua-xo-so-mien-bac-hom-nay-ngay-11-12-xsmb-11-12-169261210102722172.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/7/15/ket-qua-xo-so-mien-bac-17708656739321145811630-0-16-384-630-crop-17840874361712065419245.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:34:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Đường huyết tăng từ tuổi 20 có thể làm suy giảm trí nhớ ở tuổi trung niên",
+      "summary": "SKĐS - Nghiên cứu mới cho thấy người có chỉ số đường huyết tăng dần từ thời trẻ dễ suy giảm trí nhớ và tư duy ở tuổi 55.",
+      "url": "https://suckhoedoisong.vn/duong-huyet-tang-tu-tuoi-20-co-the-lam-suy-giam-tri-nho-o-tuoi-trung-nien-169261211172931641.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/organs-in-the-body-transparent-illustration-bc1cfd6d-b658-474a-9169-92bda216ff25-prv-1796983469973632370479-0-83-675-1163-crop-17969834758511949056234.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:33:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Nghiền một món rau, người phụ nữ 32 tuổi bật khóc vì mắc ung thư gan",
+      "summary": "SKĐS - Cô Trạch, 32 tuổi, được đưa đến bệnh viện trong tình trạng đau bụng dữ dội, gương mặt tái nhợt, hơi thở yếu và đứt quãng.",
+      "url": "https://suckhoedoisong.vn/nghien-mot-mon-rau-nguoi-phu-nu-32-tuoi-bat-khoc-vi-mac-ung-thu-gan-169261211160033817.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/xan-2-1796979603443135437018-0-200-1125-2000-crop-1796979609649435431488.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:32:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Tử vi 12 con giáp hôm nay 12/12: Hợi đi xuống, Tuất vận trình nổi bật",
+      "summary": "SKĐS - Tham khảo tử vi 12 con giáp hôm nay 12/12 về vận trình sự nghiệp, tình yêu, tài lộc, sức khỏe, để lên kế hoạch hiệu quả, đón một ngày mới thuận lợi, nhiều niềm vui và năng l",
+      "url": "https://suckhoedoisong.vn/tu-vi-12-con-giap-hom-nay-12-12-hoi-di-xuong-tuat-van-trinh-noi-bat-169261211152922938.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/tu-vi-12-con-giap-17969632959251514339522-213-0-853-1024-crop-17969777031813102022.jpeg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:29:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Á hậu Hoàng Thị Hòa qua đời sau thời gian âm thầm chống chọi với ung thư",
+      "summary": "Á hậu 3 Hoàng Thị Hòa qua đời sau thời gian âm thầm chống chọi với ung thư, khiến nhiều người tiếc thương.",
+      "url": "https://suckhoedoisong.vn/a-hau-hoang-thi-hoa-qua-doi-sau-thoi-gian-am-tham-chong-choi-voi-ung-thu-169261211172704719.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/dt-11-a-hau-17969847985991208854782-0-0-1080-1728-crop-1796984805876568315207.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:27:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Cầm 'đăng ký xe' tên mình trên tay vẫn mất tiền: Chiêu lừa mới cực tinh vi",
+      "summary": "SKĐS - Các đối tượng còn gửi trực tiếp đăng ký xe bản giấy đến tận tay nạn nhân để tạo thêm độ tin tưởng.",
+      "url": "https://suckhoedoisong.vn/cam-dang-ky-xe-ten-minh-tren-tay-van-mat-tien-chieu-lua-moi-cuc-tinh-vi-169261211171951505.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/giay-phep-lai-xe-gia-duoc-cac-doi-tuong-gui-cho-nguoi-dan-1796984275946457239809-16-0-422-650-crop-1796984281417749450008.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:22:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Con số may mắn hôm nay 12/12 - số tài lộc 12 con giáp ngày mới",
+      "summary": "SKĐS - Tham khảo con số may mắn hôm nay 12/12 đầy đủ các năm sinh của 12 con giáp và 12 cung hoàng đạo về công việc, cuộc sống, tài lộc.",
+      "url": "https://suckhoedoisong.vn/con-so-may-man-hom-nay-12-12-so-tai-loc-12-con-giap-ngay-moi-16926121115452756.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/con-so-may-man-1796978543029119425775-0-116-735-1292-crop-17969785589221950649855.png",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:06:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "5 sai lầm khi chăm sóc da bàn tay khiến đốm nâu khó cải thiện",
+      "summary": "SKĐS - Đốm nâu trên mu bàn tay dễ rõ hơn theo tuổi tác. Chăm sóc da sai cách có thể gây kích ứng, khiến sắc tố khó cải thiện.",
+      "url": "https://suckhoedoisong.vn/5-sai-lam-khi-cham-soc-da-ban-tay-khien-dom-nau-kho-cai-thien-169261210102146342.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/10/cham-doc-da-1-1796872765099368209689-1000-0-1800-1280-crop-1796872800582884417864.png",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T10:00:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Truy bắt đối tượng có hành vi quan hệ tình dục với bé gái rồi bỏ trốn",
+      "summary": "SKĐS - Dương đã có hành vi giao cấu với cháu N.T.L sinh năm 2012, 02 lần rồi bỏ trốn khỏi nơi cư trú.",
+      "url": "https://suckhoedoisong.vn/truy-bat-doi-tuong-co-hanh-vi-quan-he-tinh-duc-voi-be-gai-roi-bo-tron-169261211165505309.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/quan-he-tinh-duc-1796982786900761893587-158-0-768-976-crop-17969827917081689137896.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T09:59:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Người đàn ông ăn 3 quả trứng mỗi ngày, 5 tháng sau kết quả bất ngờ",
+      "summary": "SKĐS - Thay vì tiếp tục kiêng khem, bác sĩ đề nghị ông thử tăng lượng trứng tiêu thụ, từ một quả lên ít nhất 3 quả mỗi ngày.",
+      "url": "https://suckhoedoisong.vn/nguoi-dan-ong-an-3-qua-trung-moi-ngay-5-thang-sau-ket-qua-bat-ngo-169261211155428745.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/xan-17969792172101698897746-0-160-1125-1960-crop-17969792203901945437656.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T09:57:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Herbalife Việt Nam được vinh danh với Giải thưởng Trách Nhiệm Xã Hội Doanh Nghiệp của AmCham",
+      "summary": "Herbalife Việt Nam đã được trao Giải thưởng Trách Nhiệm Xã Hội Doanh Nghiệp (CSR) của Hiệp Hội Thương Mại Mỹ (AmCham) lần thứ chín liên tiếp.",
+      "url": "https://suckhoedoisong.vn/herbalife-viet-nam-duoc-vinh-danh-voi-giai-thuong-trach-nhiem-xa-hoi-doanh-nghiep-cua-amcham-169261211162558106.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/photo-1796981068644-1796981069233457391949-60-0-954-1430-crop-1796981139653634658530.jpeg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T09:54:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Bệnh viện FV cứu sống bệnh nhân Singapore bị đột quỵ",
+      "summary": "Trong thời gian theo dõi hậu phẫu tại FV, bệnh nhân 51 tuổi được phát hiện đột quỵ, kịp thời can thiệp lấy huyết khối, tái thông mạch máu não.",
+      "url": "https://suckhoedoisong.vn/benh-vien-fv-cuu-song-benh-nhan-singapore-bi-dot-quy-169261211162136172.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/bs-danh-thuc-hien-thu-thuat-1796980578249665040597-72-0-1672-2560-crop-1796980685093669612323.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T09:54:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Công an ngăn chặn hoạt động bói toán tại nhà một phụ nữ",
+      "summary": "SKĐS - Công an phường Đông Hải phát hiện 10 người đến nhà một phụ nữ để xem bói, thực hiện các nghi lễ mang tính mê tín dị đoan.",
+      "url": "https://suckhoedoisong.vn/cong-an-ngan-chan-hoat-dong-boi-toan-tai-nha-mot-phu-nu-169261211101609325.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/edit-xem-boi-4-179695857548118481463-91-0-960-1390-crop-17969588745931894311010.jpeg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T09:27:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Đau bụng, cụ ông 93 tuổi sốc khi nhiễm cùng lúc 3 loại ký sinh trùng",
+      "summary": "SKĐS - Người bệnh L.H.L. (93 tuổi) được xác định nhiễm cùng lúc 3 loại ký sinh trùng, gồm giun lươn, sán dây chó và giun tròn.",
+      "url": "https://suckhoedoisong.vn/dau-bung-cu-ong-93-tuoi-soc-khi-nhiem-cung-luc-3-loai-ky-sinh-trung-169261211154935301.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/xan-1-1796978950823933958938-0-200-1125-2000-crop-17969789548401909048733.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T09:16:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Ngăn chặn nhóm học sinh lớp 10 mang đao, kiếm chuẩn bị đánh nhau",
+      "summary": "SKĐS - Công an xã Cát Tiên 3 (Lâm Đồng) kịp thời ngăn chặn 7 học sinh lớp 10 mang đao, kiếm chuẩn bị đánh nhau do mâu thuẫn.",
+      "url": "https://suckhoedoisong.vn/ngan-chan-nhom-hoc-sinh-lop-10-mang-dao-kiem-chuan-bi-danh-nhau-169261211153213593.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/2-17969778194101805757245-0-0-625-1000-crop-1796977896834696859958.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T09:13:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Hà Tĩnh tổ chức ngày hội thắm tình hữu nghị Việt Nam - Lào",
+      "summary": "SKĐS - Ngày hội là dịp quảng bá những giá trị văn hóa đặc sắc của hai đất nước, thúc đẩy giao lưu nhân dân, mở rộng hợp tác.",
+      "url": "https://suckhoedoisong.vn/ha-tinh-to-chuc-ngay-hoi-tham-tinh-huu-nghi-viet-nam-lao-169261211154352454.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/ha-tinh-to-chuc-ngay-hoi-3-1796977689705517095879-13-0-1613-2560-crop-1796978529310516456780.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T09:12:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Điều chỉnh địa giới Hà Nội – Phú Thọ: Có phải đổi giấy tờ?",
+      "summary": "SKĐS - Từ ngày 1/1/2027, một phần địa giới Phú Thọ được điều chỉnh về Hà Nội. Người dân có phải cấp đổi giấy tờ đã được cấp?",
+      "url": "https://suckhoedoisong.vn/dieu-chinh-dia-gioi-ha-noi-phu-tho-co-phai-doi-giay-to-16926121115550082.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/quy-hoach-17969792842001287987440-0-0-933-1493-crop-1796979294929938380076.jpeg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T09:07:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Bé gái 12 tuổi máu trắng đục kèm biến chứng tiểu đường vì món ăn phổ biến",
+      "summary": "SKĐS - Xiuxiu, bé gái 12 tuổi sống tại Trùng Khánh (Trung Quốc) bất ngờ xuất hiện những cơn đau bụng dữ dội, kèm theo nôn ói liên tục.",
+      "url": "https://suckhoedoisong.vn/be-gai-12-tuoi-mau-trang-duc-kem-bien-chung-tieu-duong-vi-mon-an-pho-bien-169261211155736196.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/xan-17969794303411817209021-0-133-1125-1933-crop-17969794347141916114739.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:58:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Xử phạt người đàn ông đi xe máy tạt ngang đoàn xe ưu tiên ở Hà Nội",
+      "summary": "Phòng CSGT Công an TP Hà Nội đã lập biên bản xử phạt một người đàn ông có hành vi điều khiển xe máy tạt ngang đoàn xe ưu tiên.",
+      "url": "https://suckhoedoisong.vn/xu-phat-nguoi-dan-ong-di-xe-may-tat-ngang-doan-xe-uu-tien-o-ha-noi-169261211155526911.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/doan-xe-uu-tien-1-01-1796979284498542815748-28-0-441-660-crop-17969792898821237731395.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:56:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Thứ trưởng Vũ Mạnh Hà thông tin những điểm mới của Luật Hiến, lấy, ghép mô, bộ phận cơ thể người và hiến, lấy xác năm 2026",
+      "summary": "SKĐS - Thứ trưởng Thường trực Bộ Y tế Vũ Mạnh Hà cho biết, Luật Hiến, lấy, ghép mô, bộ phận cơ thể người và hiến, lấy xác mới bổ sung 29 hành vi bị nghiêm cấm.",
+      "url": "https://suckhoedoisong.vn/thu-truong-vu-manh-ha-thong-tin-nhung-diem-moi-cua-luat-hien-lay-ghep-mo-bo-phan-co-the-nguoi-va-hien-lay-xac-nam-2026-169261211153653637.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/1796974785485158376313787963166689546466152005758856c2f8df8ba18ba64f28fc3686230b49f-17969780196681201745932-480-426-1815-2560-crop-17969781721691666038683.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:55:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Người đàn ông 69 tuổi tự nhét lươn sống vào niệu đạo, cấp cứu trong đau đớn",
+      "summary": "SKĐS - Hai ngày trước khi nhập viện, ông M. (69 tuổi, trú tại phường Gia Định, TPHCM) đưa một con lươn vào lỗ niệu đạo.",
+      "url": "https://suckhoedoisong.vn/nguoi-dan-ong-69-tuoi-tu-nhet-luon-song-vao-nieu-dao-cap-cuu-trong-dau-don-169261211154530137.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/xan-17969787017513869166-0-21-1125-1821-crop-1796978707196942676041.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:52:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "3 điểm chào đón năm mới 2027 tại Tây Ninh",
+      "summary": "SKĐS - Dự kiến tổ chức bắn pháo hoa tầm thấp tại 3 địa điểm trong đêm 31/12, chào năm mới 2027 bằng nguồn kinh phí xã hội hóa.",
+      "url": "https://suckhoedoisong.vn/3-diem-chao-don-nam-moi-2027-tai-tay-ninh-16926121115494751.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/tay-ninh-17969788936872008436757-83-0-722-1023-crop-17969789025301456169562.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:51:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Truy thu gần 1,8 tỷ đồng trợ cấp thanh niên xung phong do hưởng sai chế độ",
+      "summary": "SKĐS - Tỉnh Quảng Trị chấm dứt chế độ trợ cấp hàng tháng và truy thu tiền với 24 thanh niên xung phong hưởng sai chế độ.",
+      "url": "https://suckhoedoisong.vn/truy-thu-gan-18-ty-dong-tro-cap-thanh-nien-xung-phong-do-huong-sai-che-do-169261211151840766.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/edit-img4984-17969767236961629524581-52-0-855-1284-crop-17969769516901420290508.jpeg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:50:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Người đàn ông tử vong tại nhà riêng, xung quanh có nhiều máu",
+      "summary": "SKĐS - Người đàn ông 45 tuổi được phát hiện tử vong dưới nền nhà trong phòng ngủ, xung quanh có nhiều máu.",
+      "url": "https://suckhoedoisong.vn/nguoi-dan-ong-tu-vong-tai-nha-rieng-xung-quanh-co-nhieu-mau-169261211154431506.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/hinh-anh-11-12-26-luc-1536-1796978501228596111362-224-0-1342-1788-crop-1796978605062885404699.jpeg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:49:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Cứu bé sơ sinh đẻ rơi trên ô tô, đầu vẫn kẹt trong bụng mẹ",
+      "summary": "SKĐS - Bệnh viện Đa khoa tỉnh Khánh Hòa tiếp nhận một sản phụ chuyển dạ và đẻ rơi trên xe gia đình.",
+      "url": "https://suckhoedoisong.vn/cuu-be-so-sinh-de-roi-tren-o-to-dau-van-ket-trong-bung-me-169261211154154836.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/xan-1-1796978481461556466866-0-194-1125-1994-crop-17969784890851468192969.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:44:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Cầu răng sứ, Implant Hàn Quốc hay Implant Châu Âu: Đâu sẽ là lựa chọn phù hợp?",
+      "summary": "Mất một chiếc răng làm ảnh hưởng ăn uống, sinh hoạt hằng ngày; cầu răng sứ và cấy ghép Implant là giải pháp phục hình răng phổ biến hiện nay.",
+      "url": "https://suckhoedoisong.vn/cau-rang-su-implant-han-quoc-hay-implant-chau-au-dau-se-la-lua-chon-phu-hop-169261211154155742.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/ban-sao-cua-bac-nhan-cung-kh-implant-1796978349270691662645-0-33-1142-1860-crop-17969784827521080533693.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:43:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Y tế thông minh ở Hưng Yên: Từ bệnh án điện tử đến \"người gác đêm\"",
+      "summary": "Sau hơn bảy tháng thí điểm, giải pháp trí tuệ nhân tạo AITRICS-VC đã vận hành ổn định tại các bệnh viện tỉnh Hưng Yên.",
+      "url": "https://suckhoedoisong.vn/y-te-thong-minh-o-hung-yen-tu-benh-an-dien-tu-den-nguoi-gac-dem-16926121115364645.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/anh-dai-dien-1-1796977993361240998312-0-0-1474-2359-crop-17969780373321261600773.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:42:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Vụ du khách phản ánh bữa ăn gần 4,8 triệu đồng: Chính quyền Mũi Né lên tiếng",
+      "summary": "SKĐS - UBND phường Mũi Né thông tin kết quả xác minh vụ khách du lịch phản ánh chất lượng dịch vụ ăn uống trên mạng xã hội Facebook.",
+      "url": "https://suckhoedoisong.vn/vu-du-khach-phan-anh-bua-an-gan-48-trieu-dong-chinh-quyen-mui-ne-len-tieng-169261211152007366.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/edit-phan-anh-thong-tin-suat-an-17969767976361834419063-0-0-776-1242-crop-1796976949461251947206.jpeg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:41:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Bé trai nặng kỷ lục 6,15kg chào đời tại bệnh viện đa khoa Bình Dương",
+      "summary": "SKĐS - Khoa Phụ sản, BVĐK Bình Dương vừa đón bé trai nặng 6,15 kg, mức cân nặng sơ sinh lớn nhất từ trước đến nay tại khoa.",
+      "url": "https://suckhoedoisong.vn/be-trai-nang-ky-luc-615kg-chao-doi-tai-benh-vien-da-khoa-binh-duong-169261211145732556.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/tre-so-sinh-6-kg-17969754033221106665940-271-0-1335-1703-crop-17969754203981212231204.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:38:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "5 món ăn mềm cho người cao tuổi đau xương khớp khi trời lạnh",
+      "summary": "SKĐS - Những món ăn mềm cho người cao tuổi đau xương khớp giữ ấm, đủ chất giúp dễ nhai nuốt trong mùa lạnh.",
+      "url": "https://suckhoedoisong.vn/5-mon-an-mem-cho-nguoi-cao-tuoi-dau-xuong-khop-khi-troi-lanh-169261211111547992.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/5-mon-an-mem-cho-nguoi-cao-tuoi-dau-xuong-khop-giu-am-co-the-khi-troi-lanh-1796960875378320204306-0-0-991-1586-crop-17969608820231174629763.png",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:35:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Siết chặt quản lý thuốc lá điện tử, thuốc lá nung nóng từ sản xuất đến sử dụng",
+      "summary": "SKĐS - Luật mới siết chặt quản lý thuốc lá điện tử, thuốc lá nung nóng, tăng cường bảo vệ trẻ em và sức khỏe cộng đồng.",
+      "url": "https://suckhoedoisong.vn/siet-chat-quan-ly-thuoc-la-dien-tu-thuoc-la-nung-nong-tu-san-xuat-den-su-dung-169261211151810379.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/12/11/cong-bo-lenh-1-17969756595271226554329-228-0-1828-2560-crop-1796977083597366768283.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:34:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly9zdWNraG9lZG9p",
+      "title": "Kết quả xổ số miền Trung hôm nay ngày 11/12/2026 - XSMT 11/12",
+      "summary": "Kết quả xổ số miền Trung hôm nay, trực tiếp kết quả xổ số miền Trung Thứ Sáu ngày 11/12/2026, link xem kết quả XSMT hôm nay, XSMT 11/12, KQXSMT ngày 11/12.",
+      "url": "https://suckhoedoisong.vn/ket-qua-xo-so-mien-trung-hom-nay-ngay-11-12-2026-xsmt-11-12-16926121010303889.htm",
+      "imageUrl": "https://suckhoedoisong.qltns.mediacdn.vn/324455921873985536/2026/7/13/xo-so-mien-trung-1770866009666501573766-0-36-365-620-crop-17839492774331221582973.jpg",
+      "sourceName": "Sức khỏe & Đời sống",
+      "category": "dermatology",
+      "publishedAt": "2026-12-11T08:31:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly93d3cuYWxsdXJl",
+      "title": "I Wish I Could Get a Crystal Clear View of Florence Pugh's Bedazzled Eye Makeup - See Photos",
+      "summary": "Her sculptural veil is stunning, but it's also obstructing my view of her latest Dune: Part Three premiere glam.",
+      "url": "https://www.allure.com/story/florence-pugh-crystal-eye-makeup-dune-premiere",
+      "sourceName": "Allure Makeup & Lash",
       "category": "lash",
-      "publishedAt": "2026-12-10T02:00:00.000Z"
+      "publishedAt": "2026-12-09T20:48:13.000Z"
     },
     {
-      "id": "seed_lash_2",
-      "title": "Cách chăm sóc mi nối để giữ độ bền lâu và không rụng mi thật",
-      "summary": "Tránh dầu tẩy trang gốc dầu ở vùng mắt, chải mi nhẹ nhàng mỗi sáng bằng cọ xoắn và dặm mi định kỳ sau 21 ngày.",
-      "url": "https://www.byrdie.com/eyelash-extensions",
-      "sourceName": "Byrdie Beauty",
+      "id": "aHR0cHM6Ly93d3cuYWxsdXJl",
+      "title": "Zendaya Just Invented Sandstorm Brows — See Photos",
+      "summary": "Makeup artist Ernesto Casillas gave Allure all the details on the theme queen's latest inevitably viral premiere look.",
+      "url": "https://www.allure.com/story/zendaya-dune-part-three-berlin-premiere-ernesto-casillas-makeup-look",
+      "sourceName": "Allure Makeup & Lash",
       "category": "lash",
-      "publishedAt": "2026-12-08T16:00:00.000Z"
+      "publishedAt": "2026-12-05T22:46:52.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly93d3cuYWxsdXJl",
+      "title": "In Case You Were Wondering If Winged Eyeliner Is Back, Chanel Just Confirmed It",
+      "summary": "And we're not talkin' some tiny little flick.",
+      "url": "https://www.allure.com/story/chanel-metiers-dart-2027-winged-eyeliner",
+      "sourceName": "Allure Makeup & Lash",
+      "category": "lash",
+      "publishedAt": "2026-12-02T20:21:19.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly93d3cuYWxsdXJl",
+      "title": "Forget Aqua Splash, Taylor Swift Says Baby Pink Is the Color of the Moment—See the Photos",
+      "summary": "She went full matchy-matchy from makeup to manicure.",
+      "url": "https://www.allure.com/story/taylor-swift-baby-pink-makeup",
+      "sourceName": "Allure Makeup & Lash",
+      "category": "lash",
+      "publishedAt": "2026-12-02T18:44:18.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly93d3cuYWxsdXJl",
+      "title": "11 Best Tarte Products 2026, According to Editors",
+      "summary": "From fan-favorite concealers to tubing mascaras that never smudge.",
+      "url": "https://www.allure.com/story/best-tarte-makeup-skincare-products",
+      "sourceName": "Allure Makeup & Lash",
+      "category": "lash",
+      "publishedAt": "2026-11-27T09:40:00.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly93d3cuYWxsdXJl",
+      "title": "Hunter Schafer Matched Her Eye Shadow to Her Prada Bralette—See the Photos",
+      "summary": "The Blade Runner star keeps giving us holiday eye makeup inspo.",
+      "url": "https://www.allure.com/story/hunter-schafer-turquoise-eye-shadow-prada-top",
+      "sourceName": "Allure Makeup & Lash",
+      "category": "lash",
+      "publishedAt": "2026-11-19T23:10:38.000Z"
+    },
+    {
+      "id": "aHR0cHM6Ly93d3cuYWxsdXJl",
+      "title": "Even Mckenna Grace’s Eye Makeup Is a Hunger Games Reference - See Photos",
+      "summary": "Her rhinestone-lined eyes make a Mockingjay of on-theme movie premiere beauty looks.",
+      "url": "https://www.allure.com/story/mckenna-grace-hunger-games-premiere-makeup",
+      "sourceName": "Allure Makeup & Lash",
+      "category": "lash",
+      "publishedAt": "2026-11-17T03:25:33.000Z"
     }
   ]
 }
