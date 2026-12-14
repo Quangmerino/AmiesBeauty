@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -17,8 +18,6 @@ import {
 } from 'firebase/auth';
 import type {
   AppSettings,
-  Booking,
-  BookingStatus,
   Customer,
   CustomerPackage,
   CustomerPhoto,
@@ -28,13 +27,12 @@ import type {
   PaymentType,
   ServiceTemplate,
   SessionLog,
-  SlotOverride,
   SpaAppointment,
   SpaProduct,
 } from '../types/models';
 import { getFirebaseServices } from '../services/firebase/config';
-import { getRepository } from '../services/repository';
-import { DEFAULT_SETTINGS } from '../services/repository/localRepository';
+import { getRepository, hasCloudConfig } from '../services/repository';
+import { DEFAULT_SETTINGS } from '../services/repository/defaults';
 import { addDaysISO, generateId, todayISO } from '../utils/format';
 
 export interface CheckinInput {
@@ -66,9 +64,11 @@ export interface QuickSaleInput {
   note?: string;
 }
 
+export type FinanceLoadScope = 'this_month' | 'last_month' | 'all';
+
 interface AppContextValue {
   ready: boolean;
-  repoMode: 'local' | 'cloud';
+  hasCloud: boolean;
   isAuthenticated: boolean;
   userEmail?: string;
   loginWithEmail: (email: string, password: string, remember?: boolean) => Promise<void>;
@@ -76,22 +76,22 @@ interface AppContextValue {
 
   settings: AppSettings;
   services: ServiceTemplate[];
+  products: SpaProduct[];
   customers: Customer[];
   packages: CustomerPackage[];
   sessionLogs: SessionLog[];
   payments: PaymentRecord[];
   expenses: ExpenseRecord[];
-  bookings: Booking[];
-  slotOverrides: SlotOverride[];
   appointments: SpaAppointment[];
-  products: SpaProduct[];
-  pendingBookingsCount: number;
-  todayBookingsCount: number;
+  financeLoading: boolean;
 
-  refreshAll: () => Promise<void>;
+  loadFinanceHistory: (scope: FinanceLoadScope) => Promise<void>;
+  loadCustomerHistory: (customerId: string) => Promise<void>;
   saveSettings: (settings: AppSettings) => Promise<void>;
   saveService: (service: ServiceTemplate) => Promise<void>;
   deleteService: (id: string) => Promise<void>;
+  saveProduct: (product: SpaProduct) => Promise<void>;
+  deleteProduct: (id: string) => Promise<void>;
   saveCustomer: (customer: Customer) => Promise<void>;
   deleteCustomer: (id: string) => Promise<void>;
   listCustomerPhotos: (customerId: string) => Promise<CustomerPhoto[]>;
@@ -111,19 +111,29 @@ interface AppContextValue {
   deletePayment: (payment: PaymentRecord) => Promise<void>;
   saveExpense: (expense: ExpenseRecord) => Promise<void>;
   deleteExpense: (id: string) => Promise<void>;
-  saveBooking: (booking: Booking) => Promise<void>;
-  updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
-  deleteBooking: (id: string) => Promise<void>;
-  saveSlotOverride: (override: SlotOverride) => Promise<void>;
   saveAppointment: (appointment: SpaAppointment) => Promise<void>;
   deleteAppointment: (id: string) => Promise<void>;
-  saveProduct: (product: SpaProduct) => Promise<void>;
-  deleteProduct: (id: string) => Promise<void>;
   exportData: () => Promise<ExportDataPayload>;
   importData: (payload: ExportDataPayload) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+function monthStartISO(offsetMonths = 0): string {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + offsetMonths);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}-01`;
+}
+
+function mergeById<T extends { id: string }>(prev: T[], incoming: T[]): T[] {
+  const map = new Map<string, T>();
+  for (const item of prev) map.set(item.id, item);
+  for (const item of incoming) map.set(item.id, item);
+  return Array.from(map.values());
+}
 
 function sortCustomers(list: Customer[]): Customer[] {
   return [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -144,14 +154,21 @@ function sortExpenses(list: ExpenseRecord[]): ExpenseRecord[] {
   return [...list].sort((a, b) => b.date.localeCompare(a.date));
 }
 
-function sortBookings(list: Booking[]): Booking[] {
-  return [...list].sort((a, b) => {
-    const dateCmp = a.date.localeCompare(b.date);
-    return dateCmp !== 0 ? dateCmp : a.timeSlot.localeCompare(b.timeSlot);
-  });
+function sortAppointments(list: SpaAppointment[]): SpaAppointment[] {
+  return [...list].sort((a, b) =>
+    `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`)
+  );
 }
 
+const SCOPE_RANK: Record<FinanceLoadScope | 'none', number> = {
+  none: 0,
+  this_month: 1,
+  last_month: 2,
+  all: 3,
+};
+
 export function AppProvider({ children }: { children: ReactNode }) {
+  const hasCloud = hasCloudConfig();
   const repo = useMemo(() => getRepository(), []);
   const [ready, setReady] = useState(false);
   const [userEmail, setUserEmail] = useState<string | undefined>(undefined);
@@ -159,70 +176,102 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [services, setServices] = useState<ServiceTemplate[]>([]);
+  const [products, setProducts] = useState<SpaProduct[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [packages, setPackages] = useState<CustomerPackage[]>([]);
   const [sessionLogs, setSessionLogs] = useState<SessionLog[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [slotOverrides, setSlotOverrides] = useState<SlotOverride[]>([]);
   const [appointments, setAppointments] = useState<SpaAppointment[]>([]);
-  const [products, setProducts] = useState<SpaProduct[]>([]);
+  const [financeLoading, setFinanceLoading] = useState(false);
 
-  const refreshAll = useCallback(async () => {
+  const loadedFinanceScopeRef = useRef<FinanceLoadScope | 'none'>('none');
+  const loadedCustomersRef = useRef<Set<string>>(new Set());
+
+  const loadCore = useCallback(async () => {
+    const thisMonthStart = monthStartISO(0);
     const [
       nextSettings,
       nextServices,
+      nextProducts,
       nextCustomers,
       nextPackages,
-      nextLogs,
-      nextPayments,
-      nextExpenses,
-      nextBookings,
-      nextOverrides,
       nextAppointments,
-      nextProducts,
+      monthPayments,
     ] = await Promise.all([
       repo.getSettings(),
       repo.listServices(),
+      repo.listProducts().catch(() => [] as SpaProduct[]),
       repo.listCustomers(),
       repo.listPackages(),
-      repo.listSessionLogs(),
-      repo.listPayments(),
-      repo.listExpenses().catch(() => [] as ExpenseRecord[]),
-      repo.listBookings(),
-      repo.listSlotOverrides(),
-      repo.listAppointments(),
-      repo.listProducts(),
+      repo.listAppointments().catch(() => [] as SpaAppointment[]),
+      repo.listPayments({ sinceDate: thisMonthStart }),
     ]);
+
     setSettings(nextSettings);
     setServices(nextServices);
+    setProducts(nextProducts);
     setCustomers(nextCustomers);
     setPackages(nextPackages);
-    setSessionLogs(nextLogs);
-    setPayments(nextPayments);
-    setExpenses(nextExpenses);
-    setBookings(nextBookings);
-    setSlotOverrides(nextOverrides);
     setAppointments(nextAppointments);
-    setProducts(nextProducts);
+    setPayments(sortPayments(monthPayments));
+    loadedFinanceScopeRef.current = 'none';
+    loadedCustomersRef.current.clear();
   }, [repo]);
+
+  const loadFinanceHistory = useCallback(
+    async (scope: FinanceLoadScope) => {
+      if (SCOPE_RANK[loadedFinanceScopeRef.current] >= SCOPE_RANK[scope]) return;
+      setFinanceLoading(true);
+      try {
+        const sinceDate =
+          scope === 'this_month'
+            ? monthStartISO(0)
+            : scope === 'last_month'
+              ? monthStartISO(-1)
+              : undefined;
+
+        const [nextPayments, nextExpenses, nextLogs] = await Promise.all([
+          repo.listPayments(sinceDate ? { sinceDate } : undefined),
+          repo.listExpenses(sinceDate).catch(() => [] as ExpenseRecord[]),
+          repo.listSessionLogs(sinceDate ? { sinceDate } : undefined),
+        ]);
+
+        setPayments((prev) => sortPayments(mergeById(prev, nextPayments)));
+        setExpenses((prev) => sortExpenses(mergeById(prev, nextExpenses)));
+        setSessionLogs((prev) => sortLogs(mergeById(prev, nextLogs)));
+        loadedFinanceScopeRef.current = scope;
+      } finally {
+        setFinanceLoading(false);
+      }
+    },
+    [repo]
+  );
+
+  const loadCustomerHistory = useCallback(
+    async (customerId: string) => {
+      if (
+        loadedFinanceScopeRef.current === 'all' ||
+        loadedCustomersRef.current.has(customerId)
+      ) {
+        return;
+      }
+      const [custLogs, custPays] = await Promise.all([
+        repo.listSessionLogs({ customerId }),
+        repo.listPayments({ customerId }),
+      ]);
+      setSessionLogs((prev) => sortLogs(mergeById(prev, custLogs)));
+      setPayments((prev) => sortPayments(mergeById(prev, custPays)));
+      loadedCustomersRef.current.add(customerId);
+    },
+    [repo]
+  );
 
   useEffect(() => {
     let active = true;
-
-    if (repo.mode === 'local') {
-      (async () => {
-        await repo.init();
-        await refreshAll();
-        if (active) {
-          setIsAuthenticated(true);
-          setReady(true);
-        }
-      })();
-      return () => {
-        active = false;
-      };
+    if (!hasCloud) {
+      setReady(true);
+      return;
     }
 
     const { auth } = getFirebaseServices();
@@ -233,7 +282,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setIsAuthenticated(true);
         try {
           await repo.init();
-          await refreshAll();
+          await loadCore();
         } finally {
           if (active) setReady(true);
         }
@@ -248,7 +297,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       active = false;
       unsub();
     };
-  }, [repo, refreshAll]);
+  }, [hasCloud, repo, loadCore]);
 
   const loginWithEmail = useCallback(
     async (email: string, password: string, remember = true) => {
@@ -267,13 +316,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    if (repo.mode === 'cloud') {
+    if (hasCloud) {
       const { auth } = getFirebaseServices();
       await signOut(auth);
     } else {
       setIsAuthenticated(false);
     }
-  }, [repo.mode]);
+  }, [hasCloud]);
+
+  const touchCustomerLastVisit = useCallback(
+    async (customerId: string, visitDate: string) => {
+      const cust = customers.find((c) => c.id === customerId);
+      if (!cust) return;
+      if (cust.lastVisitDate && cust.lastVisitDate >= visitDate) return;
+      const updated: Customer = {
+        ...cust,
+        lastVisitDate: visitDate,
+        updatedAt: new Date().toISOString(),
+      };
+      await repo.saveCustomer(updated);
+      setCustomers((prev) =>
+        sortCustomers([...prev.filter((c) => c.id !== customerId), updated])
+      );
+    },
+    [customers, repo]
+  );
 
   const saveSettings = useCallback(
     async (next: AppSettings) => {
@@ -287,13 +354,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (service: ServiceTemplate) => {
       await repo.saveService(service);
       setServices((prev) => {
-        const idx = prev.findIndex((s) => s.id === service.id);
-        if (idx >= 0) {
-          const next = [...prev];
-          next[idx] = service;
-          return next;
-        }
-        return [...prev, service];
+        const next = [...prev.filter((s) => s.id !== service.id), service];
+        return next.sort((a, b) => (b.displayPriority || 0) - (a.displayPriority || 0));
       });
     },
     [repo]
@@ -307,13 +369,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [repo]
   );
 
+  const saveProduct = useCallback(
+    async (product: SpaProduct) => {
+      await repo.saveProduct(product);
+      setProducts((prev) => {
+        const next = [...prev.filter((p) => p.id !== product.id), product];
+        return next.sort((a, b) => (b.displayPriority || 0) - (a.displayPriority || 0));
+      });
+    },
+    [repo]
+  );
+
+  const deleteProduct = useCallback(
+    async (id: string) => {
+      await repo.deleteProduct(id);
+      setProducts((prev) => prev.filter((p) => p.id !== id));
+    },
+    [repo]
+  );
+
   const saveCustomer = useCallback(
     async (customer: Customer) => {
       await repo.saveCustomer(customer);
       const { skinPhotos: _photos, ...light } = customer;
-      const stored = repo.mode === 'cloud' ? light : customer;
       setCustomers((prev) =>
-        sortCustomers([...prev.filter((c) => c.id !== customer.id), stored])
+        sortCustomers([...prev.filter((c) => c.id !== customer.id), light])
       );
     },
     [repo]
@@ -391,6 +471,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       await Promise.all(tasks);
+      await touchCustomerLastVisit(pkg.customerId, pkg.purchasedAt);
 
       setPackages((prev) => {
         const exists = prev.some((p) => p.id === pkg.id);
@@ -403,7 +484,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSessionLogs((prev) => sortLogs([createdLog!, ...prev]));
       }
     },
-    [repo, customers]
+    [repo, customers, touchCustomerLastVisit]
   );
 
   const deletePackage = useCallback(
@@ -479,11 +560,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       await Promise.all(tasks);
+      await touchCustomerLastVisit(input.pkg.customerId, input.date);
       setPackages((prev) => prev.map((p) => (p.id === updatedPkg.id ? updatedPkg : p)));
       setSessionLogs((prev) => sortLogs([log, ...prev]));
       return { pkg: updatedPkg, log };
     },
-    [repo]
+    [repo, touchCustomerLastVisit]
   );
 
   const undoSessionLog = useCallback(
@@ -566,10 +648,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         note: input.note?.trim() || undefined,
       };
       await repo.savePayment(record);
+      if (input.customerId) {
+        await touchCustomerLastVisit(input.customerId, input.paidAt);
+      }
       setPayments((prev) => sortPayments([record, ...prev]));
       return record;
     },
-    [repo]
+    [repo, touchCustomerLastVisit]
   );
 
   const deletePayment = useCallback(
@@ -609,115 +694,60 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [repo]
   );
 
-  const saveBooking = useCallback(
-    async (booking: Booking) => {
-      await repo.saveBooking(booking);
-      setBookings((prev) =>
-        sortBookings([...prev.filter((b) => b.id !== booking.id), booking])
+  const saveAppointment = useCallback(
+    async (value: SpaAppointment) => {
+      await repo.saveAppointment(value);
+      setAppointments((prev) =>
+        sortAppointments([...prev.filter((a) => a.id !== value.id), value])
       );
     },
     [repo]
   );
 
-  const updateBookingStatus = useCallback(
-    async (bookingId: string, status: BookingStatus) => {
-      const target = bookings.find((b) => b.id === bookingId);
-      if (!target) return;
-      const updated: Booking = {
-        ...target,
-        status,
-        updatedAt: new Date().toISOString(),
-      };
-      await repo.saveBooking(updated);
-      setBookings((prev) => prev.map((b) => (b.id === bookingId ? updated : b)));
-    },
-    [bookings, repo]
-  );
-
-  const deleteBooking = useCallback(
+  const deleteAppointment = useCallback(
     async (id: string) => {
-      await repo.deleteBooking(id);
-      setBookings((prev) => prev.filter((b) => b.id !== id));
+      await repo.deleteAppointment(id);
+      setAppointments((prev) => prev.filter((a) => a.id !== id));
     },
     [repo]
   );
-
-  const saveSlotOverride = useCallback(
-    async (override: SlotOverride) => {
-      await repo.saveSlotOverride(override);
-      setSlotOverrides((prev) => [
-        ...prev.filter((o) => o.id !== override.id),
-        override,
-      ]);
-    },
-    [repo]
-  );
-
-  const saveAppointment = useCallback(async (value: SpaAppointment) => {
-    await repo.saveAppointment(value);
-    setAppointments((prev) => [...prev.filter((a) => a.id !== value.id), value].sort((a,b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`)));
-  }, [repo]);
-  const deleteAppointment = useCallback(async (id: string) => {
-    await repo.deleteAppointment(id);
-    setAppointments((prev) => prev.filter((a) => a.id !== id));
-  }, [repo]);
-  const saveProduct = useCallback(async (value: SpaProduct) => {
-    await repo.saveProduct(value);
-    setProducts((prev) => [...prev.filter((p) => p.id !== value.id), value]);
-  }, [repo]);
-  const deleteProduct = useCallback(async (id: string) => {
-    await repo.deleteProduct(id);
-    setProducts((prev) => prev.filter((p) => p.id !== id));
-  }, [repo]);
 
   const exportData = useCallback(() => repo.exportAll(), [repo]);
 
   const importData = useCallback(
     async (payload: ExportDataPayload) => {
       await repo.importAll(payload);
-      await refreshAll();
+      await loadCore();
     },
-    [repo, refreshAll]
+    [repo, loadCore]
   );
-
-  const pendingBookingsCount = useMemo(
-    () => bookings.filter((b) => b.status === 'pending').length,
-    [bookings]
-  );
-
-  const todayBookingsCount = useMemo(() => {
-    const today = todayISO();
-    return bookings.filter(
-      (b) => b.date === today && (b.status === 'confirmed' || b.status === 'pending')
-    ).length;
-  }, [bookings]);
 
   return (
     <AppContext.Provider
       value={{
         ready,
-        repoMode: repo.mode,
+        hasCloud,
         isAuthenticated,
         userEmail,
         loginWithEmail,
         logout,
         settings,
         services,
+        products,
         customers,
         packages,
         sessionLogs,
         payments,
         expenses,
-        bookings,
-        slotOverrides,
         appointments,
-        products,
-        pendingBookingsCount,
-        todayBookingsCount,
-        refreshAll,
+        financeLoading,
+        loadFinanceHistory,
+        loadCustomerHistory,
         saveSettings,
         saveService,
         deleteService,
+        saveProduct,
+        deleteProduct,
         saveCustomer,
         deleteCustomer,
         listCustomerPhotos,
@@ -733,14 +763,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         deletePayment,
         saveExpense,
         deleteExpense,
-        saveBooking,
-        updateBookingStatus,
-        deleteBooking,
-        saveSlotOverride,
         saveAppointment,
         deleteAppointment,
-        saveProduct,
-        deleteProduct,
         exportData,
         importData,
       }}

@@ -10,9 +10,12 @@ export interface ZaloReminderParams {
   timeSlot?: string;
 }
 
+function getShortName(fullName: string): string {
+  return fullName.trim().split(' ').slice(-1)[0] || fullName;
+}
+
 export function buildZaloMessage(params: ZaloReminderParams): string {
-  const shortName =
-    params.customerName.trim().split(' ').slice(-1)[0] || params.customerName;
+  const shortName = getShortName(params.customerName);
   const dateText = params.dueDate ? formatDateVN(params.dueDate) : 'sắp tới';
   const sessionInfo =
     typeof params.remainingSessions === 'number'
@@ -54,8 +57,29 @@ export async function openZaloWithBirthday(params: {
   customerName: string;
   phone: string;
 }): Promise<boolean> {
-  const shortName =
-    params.customerName.trim().split(' ').slice(-1)[0] || params.customerName;
+  const shortName = getShortName(params.customerName);
   const message = `Chúc mừng sinh nhật chị ${shortName}! ${params.spaName} kính chúc chị luôn rạng rỡ, trẻ đẹp và hạnh phúc. Nhân dịp đặc biệt này, bên em gửi tặng chị ưu đãi chăm sóc da tháng sinh nhật — chị nhắn em để đặt lịch nhé!`;
+  return openZaloWithMessage(params.phone, message);
+}
+
+export async function openZaloWithRenewal(params: {
+  spaName: string;
+  customerName: string;
+  phone: string;
+  serviceName: string;
+  remainingSessions: number;
+}): Promise<boolean> {
+  const shortName = getShortName(params.customerName);
+  const message = `Chào chị ${shortName}, gói ${params.serviceName} của chị tại ${params.spaName} hiện chỉ còn ${params.remainingSessions} buổi. Bên em đang có ưu đãi gia hạn dành riêng cho khách thân thiết để chị duy trì hiệu quả đẹp đều, chị nhắn em tư vấn thêm nhé!`;
+  return openZaloWithMessage(params.phone, message);
+}
+
+export async function openZaloWithWinback(params: {
+  spaName: string;
+  customerName: string;
+  phone: string;
+}): Promise<boolean> {
+  const shortName = getShortName(params.customerName);
+  const message = `Chào chị ${shortName}, lâu rồi chưa thấy chị ghé ${params.spaName} chăm sóc da. Dạo này da chị ổn chứ ạ? Cuối tuần này chị thu xếp ghé em soi da & chăm sóc thư giãn nhé, bên em có ưu đãi riêng tặng chị quay lại ạ!`;
   return openZaloWithMessage(params.phone, message);
 }

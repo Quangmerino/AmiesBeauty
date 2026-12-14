@@ -8,7 +8,13 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { CustomerFormModal } from '../components/customer/CustomerFormModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
-import { diffDaysFromToday, formatShortVND } from '../utils/format';
+import {
+  CUSTOMER_SOURCE_LABELS,
+  diffDaysFromToday,
+  formatShortVND,
+  normalizePhone,
+  normalizeVietnamese,
+} from '../utils/format';
 
 type FilterType = 'all' | 'low_sessions' | 'has_debt' | 'overdue';
 
@@ -51,11 +57,14 @@ export function CustomersPage() {
   }, [customers, packages]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeVietnamese(query);
+    const digits = normalizePhone(query);
     return enriched.filter((item) => {
-      if (q) {
-        const matchName = item.customer.fullName.toLowerCase().includes(q);
-        const matchPhone = item.customer.phone.includes(q);
+      if (q || digits) {
+        const matchName = q ? normalizeVietnamese(item.customer.fullName).includes(q) : false;
+        const matchPhone = digits
+          ? normalizePhone(item.customer.phone).includes(digits)
+          : false;
         if (!matchName && !matchPhone) return false;
       }
       if (filter === 'low_sessions') return item.hasLowSession;
@@ -172,6 +181,11 @@ export function CustomersPage() {
 
               <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-spa-border/70">
                 <Badge variant="neutral">{activeCount} gói đang chạy</Badge>
+                {customer.source && (
+                  <Badge variant="neutral">
+                    {CUSTOMER_SOURCE_LABELS[customer.source]}
+                  </Badge>
+                )}
                 {hasLowSession && <Badge variant="warning">Sắp hết buổi</Badge>}
                 {hasOverdue && <Badge variant="danger">Quá hạn chu kỳ</Badge>}
                 {totalDebt > 0 && (

@@ -2,9 +2,12 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Chỉ cho phép tài khoản Quản trị Spa đã đăng nhập qua Firebase Auth
+    // Khuyến nghị bảo mật (T1):
+    // 1. Tắt đăng ký mới (Email/Password sign-up) trên Firebase Console hoặc chỉ tạo user thủ công.
+    // 2. Điền danh sách email quản trị vào mảng bên dưới và đổi thành:
+    //    request.auth != null && request.auth.token.email in ['admin@amiesspa.vn']
     function isAdmin() {
-      return request.auth != null;
+      return request.auth != null && request.auth.token.email != null;
     }
 
     match /settings/{docId} {
@@ -40,14 +43,6 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    match /bookings/{bookingId} {
-      allow read, write: if isAdmin();
-    }
-
-    match /slotOverrides/{overrideId} {
-      allow read, write: if isAdmin();
-    }
-
     match /appointments/{appointmentId} {
       allow read, write: if isAdmin();
     }
@@ -56,7 +51,7 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // Public catalog projection contains only fields intentionally published by admins.
+    // Danh mục công khai cho website (chỉ chứa dịch vụ & sản phẩm được admin bật "Hiển thị web")
     match /publicCatalog/{group}/items/{itemId} {
       allow read: if true;
       allow write: if isAdmin();

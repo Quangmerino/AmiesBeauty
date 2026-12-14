@@ -7,6 +7,13 @@ export type ServiceCategory =
   | 'lash'
   | 'other';
 
+export interface ServiceOffer {
+  label: string;
+  sessions: number;
+  price: number;
+  featured?: boolean;
+}
+
 export interface ServiceTemplate {
   id: string;
   name: string;
@@ -19,7 +26,7 @@ export interface ServiceTemplate {
   imageUrl?: string;
   displayPriority?: number;
   isPublished?: boolean;
-  publicOffers?: { label: string; sessions: number; price: number; featured?: boolean }[];
+  publicOffers?: ServiceOffer[];
 }
 
 export interface SpaProduct {
@@ -41,23 +48,16 @@ export interface SpaAppointment {
   date: string;
   time: string;
   durationMinutes: number;
+  customerId?: string;
+  packageId?: string;
   customerName?: string;
   customerPhone?: string;
   serviceName?: string;
+  technicianName?: string;
   note?: string;
   status: 'planned' | 'completed' | 'cancelled';
   createdAt: string;
   updatedAt: string;
-}
-
-/** Legacy records remain in Firestore for historical reference. */
-export interface SlotOverride {
-  id: string;
-  date: string;
-  timeSlot: string;
-  maxCapacity: number;
-  isClosed: boolean;
-  reason?: string;
 }
 
 export interface Technician {
@@ -77,11 +77,20 @@ export interface CustomerPhoto {
   tag?: 'before' | 'after' | 'progress';
 }
 
+export type CustomerSource =
+  | 'facebook'
+  | 'tiktok'
+  | 'zalo'
+  | 'referral'
+  | 'walk_in'
+  | 'other';
+
 export interface Customer {
   id: string;
   fullName: string;
   phone: string;
   birthday?: string;
+  source?: CustomerSource;
   allergies?: string;
   skinConditions: string[];
   pathologyNotes: string;
@@ -89,6 +98,7 @@ export interface Customer {
   homecareNotes?: string;
   deviceSettings?: string;
   skinPhotos?: CustomerPhoto[];
+  lastVisitDate?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -150,34 +160,11 @@ export interface CustomerPackage {
   totalPrice: number;
   paidAmount: number;
   purchasedAt: string;
+  expiresAt?: string;
   nextDueDate?: string;
   lastRemindedAt?: string;
   status: 'active' | 'completed' | 'paused';
   notes?: string;
-}
-
-export type BookingStatus =
-  | 'pending'
-  | 'confirmed'
-  | 'completed'
-  | 'cancelled'
-  | 'no_show';
-
-export interface Booking {
-  id: string;
-  date: string;
-  timeSlot: string;
-  customerId?: string;
-  packageId?: string;
-  customerName: string;
-  customerPhone: string;
-  serviceName: string;
-  technicianName?: string;
-  note?: string;
-  status: BookingStatus;
-  source: 'customer_online' | 'admin_manual';
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface AppSettings {
@@ -185,10 +172,6 @@ export interface AppSettings {
   spaPhone: string;
   spaZaloPhone: string;
   spaAddress?: string;
-  /** Legacy booking configuration retained for older backups only. */
-  defaultTimeSlots: string[];
-  defaultSlotCapacity: number;
-  holdSlotOnPending: boolean;
   technicians?: Technician[];
 }
 
@@ -213,8 +196,6 @@ export interface ExportDataPayload {
   sessionLogs: SessionLog[];
   payments: PaymentRecord[];
   expenses?: ExpenseRecord[];
-  bookings?: Booking[];
-  slotOverrides?: SlotOverride[];
   appointments?: SpaAppointment[];
   products?: SpaProduct[];
 }

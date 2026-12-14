@@ -9,7 +9,7 @@ export function LoginPage() {
     isAuthenticated,
     loginWithEmail,
     settings,
-    repoMode,
+    hasCloud,
   } = useApp();
 
   const [email, setEmail] = useState(
@@ -61,7 +61,7 @@ export function LoginPage() {
           </p>
         </div>
 
-        {repoMode !== 'cloud' && (
+        {!hasCloud && (
           <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-800">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
             <span>
@@ -131,7 +131,7 @@ export function LoginPage() {
 
           <button
             type="submit"
-            disabled={loading || repoMode !== 'cloud'}
+            disabled={loading || !hasCloud}
             className="w-full py-3 rounded-2xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white font-semibold text-sm shadow-soft flex items-center justify-center gap-2 disabled:opacity-60"
           >
             <span>{loading ? 'Đang đăng nhập...' : 'Đăng nhập'}</span>

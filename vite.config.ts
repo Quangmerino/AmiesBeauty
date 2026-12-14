@@ -4,6 +4,16 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   base: './',
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+          vendor: ['react', 'react-dom', 'react-router-dom', 'date-fns', 'lucide-react'],
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({
@@ -12,7 +22,7 @@ export default defineConfig({
       manifest: {
         name: 'Amies Spa & Beauty',
         short_name: 'Amies Spa',
-        description: 'Quản lý khách hàng, liệu trình & đặt lịch Amies Spa & Beauty',
+        description: 'Quản lý khách hàng, liệu trình & lịch nhắc Amies Spa & Beauty',
         theme_color: '#B76E79',
         background_color: '#FFFBF9',
         display: 'standalone',

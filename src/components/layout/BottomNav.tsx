@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -6,15 +7,38 @@ import {
   Wallet,
   Settings,
 } from 'lucide-react';
+import { useApp } from '../../store/AppContext';
+import { diffDaysFromToday, todayISO } from '../../utils/format';
 
 export function BottomNav() {
+  const { appointments, customers, packages } = useApp();
+  const today = todayISO();
+
+  const todayAppointmentsCount = useMemo(
+    () =>
+      appointments.filter((a) => a.date === today && a.status === 'planned').length,
+    [appointments, today]
+  );
+
+  const dueRemindersCount = useMemo(() => {
+    const custIds = new Set(customers.map((c) => c.id));
+    return packages.filter(
+      (p) =>
+        custIds.has(p.customerId) &&
+        p.status === 'active' &&
+        p.nextDueDate &&
+        p.totalSessions > p.usedSessions &&
+        p.lastRemindedAt !== today &&
+        diffDaysFromToday(p.nextDueDate) <= 0
+    ).length;
+  }, [customers, packages, today]);
 
   const navItems = [
-    { to: '/', label: 'Tổng quan', icon: LayoutDashboard, end: true },
-    { to: '/bookings', label: 'Lịch hẹn', icon: CalendarClock },
-    { to: '/customers', label: 'Khách hàng', icon: Users },
-    { to: '/finance', label: 'Doanh thu', icon: Wallet },
-    { to: '/settings', label: 'Cài đặt', icon: Settings },
+    { to: '/', label: 'Tổng quan', icon: LayoutDashboard, end: true, badge: dueRemindersCount },
+    { to: '/bookings', label: 'Lịch hẹn', icon: CalendarClock, badge: todayAppointmentsCount },
+    { to: '/customers', label: 'Khách hàng', icon: Users, badge: 0 },
+    { to: '/finance', label: 'Doanh thu', icon: Wallet, badge: 0 },
+    { to: '/settings', label: 'Cài đặt', icon: Settings, badge: 0 },
   ];
 
   return (
@@ -43,6 +67,11 @@ export function BottomNav() {
                     }`}
                   >
                     <Icon className="w-5 h-5" />
+                    {item.badge > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-spa-rose-deep text-white text-[9px] font-bold flex items-center justify-center shadow-sm">
+                        {item.badge > 9 ? '9+' : item.badge}
+                      </span>
+                    )}
                   </div>
                   <span className="mt-0.5 truncate max-w-full">{item.label}</span>
                 </>

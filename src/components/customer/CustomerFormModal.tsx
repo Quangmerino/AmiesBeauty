@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { AlertTriangle, Camera, Trash2 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
-import type { Customer, CustomerPhoto } from '../../types/models';
+import type { Customer, CustomerPhoto, CustomerSource } from '../../types/models';
 import {
+  CUSTOMER_SOURCE_LABELS,
   SKIN_CONDITION_PRESETS,
   generateId,
   normalizePhone,
@@ -30,6 +31,7 @@ export function CustomerFormModal({
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [birthday, setBirthday] = useState('');
+  const [source, setSource] = useState<CustomerSource | ''>('');
   const [allergies, setAllergies] = useState('');
   const [skinConditions, setSkinConditions] = useState<string[]>([]);
   const [customTag, setCustomTag] = useState('');
@@ -47,6 +49,7 @@ export function CustomerFormModal({
     setFullName(initial?.fullName || '');
     setPhone(initial?.phone || '');
     setBirthday(initial?.birthday || '');
+    setSource(initial?.source || '');
     setAllergies(initial?.allergies || '');
     setSkinConditions(initial?.skinConditions || []);
     setPathologyNotes(initial?.pathologyNotes || '');
@@ -121,6 +124,7 @@ export function CustomerFormModal({
         fullName: fullName.trim(),
         phone: phone.trim(),
         birthday: birthday || undefined,
+        source: source || undefined,
         allergies: allergies.trim() || undefined,
         skinConditions,
         pathologyNotes: pathologyNotes.trim(),
@@ -142,8 +146,27 @@ export function CustomerFormModal({
       open={open}
       onClose={onClose}
       title={initial ? 'Cập nhật hồ sơ khách hàng' : 'Thêm khách hàng mới'}
+      footer={
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+          >
+            Hủy
+          </button>
+          <button
+            type="submit"
+            form="customer-form"
+            disabled={saving}
+            className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+          >
+            {saving ? 'Đang lưu...' : 'Lưu hồ sơ'}
+          </button>
+        </div>
+      }
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form id="customer-form" onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-spa-plum mb-1">
@@ -194,16 +217,34 @@ export function CustomerFormModal({
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-red-700 mb-1">
-              Lưu ý dị ứng / Chống chỉ định
+            <label className="block text-xs font-semibold text-spa-plum mb-1">
+              Nguồn khách
             </label>
-            <input
-              value={allergies}
-              onChange={(e) => setAllergies(e.target.value)}
-              placeholder="VD: Dị ứng BHA, hương liệu..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-red-200 bg-red-50/40 text-sm focus:outline-none focus:ring-2 focus:ring-red-300"
-            />
+            <select
+              value={source}
+              onChange={(e) => setSource(e.target.value as CustomerSource | '')}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
+            >
+              <option value="">-- Chọn nguồn --</option>
+              {Object.entries(CUSTOMER_SOURCE_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
           </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-red-700 mb-1">
+            Lưu ý dị ứng / Chống chỉ định
+          </label>
+          <input
+            value={allergies}
+            onChange={(e) => setAllergies(e.target.value)}
+            placeholder="VD: Dị ứng BHA, hương liệu..."
+            className="w-full px-3.5 py-2.5 rounded-xl border border-red-200 bg-red-50/40 text-sm focus:outline-none focus:ring-2 focus:ring-red-300"
+          />
         </div>
 
         <div>
@@ -351,23 +392,6 @@ export function CustomerFormModal({
               ))}
             </div>
           )}
-        </div>
-
-        <div className="flex gap-2 pt-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-          >
-            {saving ? 'Đang lưu...' : 'Lưu hồ sơ'}
-          </button>
         </div>
       </form>
     </Modal>

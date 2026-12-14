@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Modal } from '../ui/Modal';
+import { CurrencyHelper } from '../ui/CurrencyHelper';
 import type { ExpenseCategory, ExpenseRecord } from '../../types/models';
 import { EXPENSE_CATEGORY_LABELS, generateId, todayISO } from '../../utils/format';
 
@@ -47,8 +48,31 @@ export function ExpenseModal({ open, onClose, onSave }: ExpenseModalProps) {
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Ghi nhận chi phí Spa">
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Ghi nhận chi phí Spa"
+      footer={
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+          >
+            Hủy
+          </button>
+          <button
+            type="submit"
+            form="expense-form"
+            disabled={saving || amount <= 0}
+            className="flex-1 py-2.5 rounded-xl bg-spa-rose text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+          >
+            {saving ? 'Đang lưu...' : 'Lưu chi phí'}
+          </button>
+        </div>
+      }
+    >
+      <form id="expense-form" onSubmit={handleSubmit} className="space-y-3.5">
         <div>
           <label className="block text-xs font-semibold text-spa-plum mb-1">
             Khoản chi <span className="text-red-500">*</span>
@@ -106,6 +130,16 @@ export function ExpenseModal({ open, onClose, onSave }: ExpenseModalProps) {
             onChange={(e) => setAmount(Number(e.target.value))}
             className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm font-semibold"
           />
+          <CurrencyHelper
+            amount={amount}
+            presets={[
+              { label: '200k', value: 200000 },
+              { label: '500k', value: 500000 },
+              { label: '1tr', value: 1000000 },
+              { label: '2tr', value: 2000000 },
+            ]}
+            onSelect={setAmount}
+          />
         </div>
 
         <div>
@@ -116,23 +150,6 @@ export function ExpenseModal({ open, onClose, onSave }: ExpenseModalProps) {
             placeholder="Nhà cung cấp, hóa đơn..."
             className="w-full px-3.5 py-2 rounded-xl border border-spa-border text-sm"
           />
-        </div>
-
-        <div className="flex gap-2 pt-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            disabled={saving || amount <= 0}
-            className="flex-1 py-2.5 rounded-xl bg-spa-rose text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-          >
-            {saving ? 'Đang lưu...' : 'Lưu chi phí'}
-          </button>
         </div>
       </form>
     </Modal>

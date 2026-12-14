@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   TrendingUp,
@@ -11,6 +11,7 @@ import {
   Users,
   ShoppingBag,
   Receipt,
+  Download,
 } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
@@ -23,8 +24,10 @@ import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
 import type { CustomerPackage, PaymentRecord } from '../types/models';
 import {
+  CUSTOMER_SOURCE_LABELS,
   EXPENSE_CATEGORY_LABELS,
   PAYMENT_TYPE_LABELS,
+  exportToCsv,
   formatDateVN,
   formatShortVND,
   formatVND,
@@ -47,11 +50,14 @@ export function FinancePage() {
   const {
     settings,
     services,
+    products,
     customers,
     packages,
     sessionLogs,
     payments,
     expenses,
+    financeLoading,
+    loadFinanceHistory,
     recordPayment,
     recordQuickSale,
     deletePayment,
@@ -66,6 +72,16 @@ export function FinancePage() {
   const [showQuickSale, setShowQuickSale] = useState(false);
   const [showExpense, setShowExpense] = useState(false);
   const [paymentPkg, setPaymentPkg] = useState<CustomerPackage | null>(null);
+
+  useEffect(() => {
+    const scope =
+      period === 'today' || period === 'this_month'
+        ? 'this_month'
+        : period === 'last_month'
+          ? 'last_month'
+          : 'all';
+    loadFinanceHistory(scope);
+  }, [period, loadFinanceHistory]);
 
   const today = todayISO();
   const thisMonth = getMonthPrefix(0);
@@ -205,6 +221,74 @@ export function FinancePage() {
     showToast('Đã xóa khoản chi', 'info');
   };
 
+  const handleExportCsv = () => {
+    const stamp = today;
+    if (tab === 'expenses') {
+      exportToCsv(
+        `amies-chi-phi-${period}-${stamp}.csv`,
+        ['Ngày', 'Khoản chi', 'Nhóm', 'Số tiền (VNĐ)', 'Ghi chú'],
+        filteredExpenses.map((e) => [
+          formatDateVN(e.date),
+          e.title,
+          EXPENSE_CATEGORY_LABELS[e.category],
+          e.amount,
+          e.note || '',
+        ])
+      );
+      showToast('Đã xuất file Excel (.csv) Chi phí');
+      return;
+    }
+    if (tab === 'debt') {
+      exportToCsv(
+        `amies-cong-no-${stamp}.csv`,
+        ['Khách hàng', 'SĐT', 'Gói dịch vụ', 'Tổng giá', 'Đã trả', 'Còn nợ'],
+        debtList.map(({ pkg, customer, debt }) => [
+          customer?.fullName || '',
+          customer?.phone || '',
+          pkg.serviceName,
+          pkg.totalPrice,
+          pkg.paidAmount,
+          debt,
+        ])
+      );
+      showToast('Đã xuất file Excel (.csv) Công nợ');
+      return;
+    }
+    exportToCsv(
+      `amies-doanh-thu-${period}-${stamp}.csv`,
+      ['Ngày thu', 'Khách hàng', 'Loại', 'Dịch vụ / Sản phẩm', 'Phương thức', 'Số tiền (VNĐ)', 'KTV', 'Ghi chú'],
+      filteredPayments.map((p) => {
+        const cust = p.customerId ? customerMap.get(p.customerId) : undefined;
+        return [
+          formatDateVN(p.paidAt),
+          cust?.fullName || p.customerName || 'Khách lẻ',
+          PAYMENT_TYPE_LABELS[p.type || 'package'],
+          p.itemName || '',
+          p.method === 'transfer' ? 'Chuyển khoản' : 'Tiền mặt',
+          p.amount,
+          p.technicianName || '',
+          p.note || '',
+        ];
+      })
+    );
+    showToast('Đã xuất file Excel (.csv) Doanh thu');
+  };
+
+  const sourceStats = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of customers) {
+      if (!c.source) continue;
+      counts.set(c.source, (counts.get(c.source) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([k, count]) => ({
+        key: k,
+        label: CUSTOMER_SOURCE_LABELS[k as keyof typeof CUSTOMER_SOURCE_LABELS] || k,
+        count,
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [customers]);
+
   const periods: { key: PeriodFilter; label: string }[] = [
     { key: 'today', label: 'Hôm nay' },
     { key: 'this_month', label: 'Tháng này' },
@@ -227,23 +311,40 @@ export function FinancePage() {
         </button>
       }
     >
-      {/* Period Selector */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        {periods.map((p) => (
-          <button
-            key={p.key}
-            type="button"
-            onClick={() => setPeriod(p.key)}
-            className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-              period === p.key
-                ? 'bg-spa-rose text-white border-spa-rose-deep'
-                : 'bg-white text-spa-muted border-spa-border'
-            }`}
-          >
-            {p.label}
-          </button>
-        ))}
+      {/* Period Selector + Export CSV */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {periods.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              onClick={() => setPeriod(p.key)}
+              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                period === p.key
+                  ? 'bg-spa-rose text-white border-spa-rose-deep'
+                  : 'bg-white text-spa-muted border-spa-border'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-spa-border text-spa-plum text-[11px] font-semibold"
+          title="Xuất file CSV mở bằng Excel"
+        >
+          <Download className="w-3.5 h-3.5 text-emerald-600" />
+          <span>Excel</span>
+        </button>
       </div>
+
+      {financeLoading && (
+        <p className="text-[11px] text-spa-muted text-center animate-pulse">
+          Đang tải dữ liệu kỳ đã chọn...
+        </p>
+      )}
 
       {/* Financial KPI Grid */}
       <div className="grid grid-cols-2 gap-2.5">
@@ -529,11 +630,28 @@ export function FinancePage() {
         </div>
       )}
 
+      {/* F6: Customer Source Breakdown */}
+      {sourceStats.length > 0 && (
+        <Card className="space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wider text-spa-muted">
+            Thống kê nguồn khách hàng
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {sourceStats.map((s) => (
+              <Badge key={s.key} variant="neutral">
+                {s.label}: <strong className="ml-1 text-spa-plum">{s.count}</strong>
+              </Badge>
+            ))}
+          </div>
+        </Card>
+      )}
+
       <QuickSaleModal
         open={showQuickSale}
         onClose={() => setShowQuickSale(false)}
         customers={customers}
         services={services}
+        products={products}
         technicians={settings.technicians}
         onSave={async (input) => {
           await recordQuickSale(input);

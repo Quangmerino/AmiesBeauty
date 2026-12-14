@@ -3,6 +3,8 @@ name: Deploy Amies Spa & Beauty to GitHub Pages
 on:
   push:
     branches: ['main']
+    paths-ignore:
+      - 'public/data/news.json'
   workflow_dispatch:
 
 permissions:

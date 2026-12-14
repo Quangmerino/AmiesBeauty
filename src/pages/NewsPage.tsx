@@ -43,8 +43,11 @@ export function NewsPage() {
 
   useEffect(() => {
     let active = true;
-    fetch('./data/news.json')
-      .then((res) => res.json())
+    const rawNewsUrl =
+      'https://raw.githubusercontent.com/Quangmerino/AmiesBeauty/main/public/data/news.json';
+    fetch(rawNewsUrl)
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .catch(() => fetch('./data/news.json').then((res) => res.json()))
       .then((data) => {
         if (!active) return;
         setArticles(Array.isArray(data?.articles) ? data.articles : []);

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
-import { Sparkles } from 'lucide-react';
-import { Newspaper } from 'lucide-react';
+import { Newspaper, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { BottomNav } from './BottomNav';
 import { useApp } from '../../store/AppContext';
@@ -9,6 +8,7 @@ interface MobileShellProps {
   title?: string;
   subtitle?: string;
   rightAction?: ReactNode;
+  showNewsShortcut?: boolean;
   children: ReactNode;
 }
 
@@ -16,6 +16,7 @@ export function MobileShell({
   title,
   subtitle,
   rightAction,
+  showNewsShortcut = false,
   children,
 }: MobileShellProps) {
   const { settings } = useApp();
@@ -37,10 +38,20 @@ export function MobileShell({
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Link to="/news" aria-label="Tin tức chuyên ngành" className="p-2 rounded-xl bg-white/80 border border-spa-border text-spa-rose-deep"><Newspaper className="w-4 h-4" /></Link>
-            {rightAction}
-          </div>
+          {(showNewsShortcut || rightAction) && (
+            <div className="flex items-center gap-2 shrink-0">
+              {showNewsShortcut && (
+                <Link
+                  to="/news"
+                  aria-label="Tin tức chuyên ngành"
+                  className="p-2 rounded-xl bg-white/90 border border-spa-border text-spa-rose-deep"
+                >
+                  <Newspaper className="w-4 h-4" />
+                </Link>
+              )}
+              {rightAction}
+            </div>
+          )}
         </div>
       </header>
 

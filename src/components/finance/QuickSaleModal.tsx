@@ -1,6 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Modal } from '../ui/Modal';
-import type { Customer, PaymentType, ServiceTemplate, Technician } from '../../types/models';
+import { CurrencyHelper } from '../ui/CurrencyHelper';
+import type {
+  Customer,
+  PaymentType,
+  ServiceTemplate,
+  SpaProduct,
+  Technician,
+} from '../../types/models';
 import { todayISO } from '../../utils/format';
 
 interface QuickSaleModalProps {
@@ -8,6 +15,7 @@ interface QuickSaleModalProps {
   onClose: () => void;
   customers: Customer[];
   services: ServiceTemplate[];
+  products?: SpaProduct[];
   technicians?: Technician[];
   onSave: (input: {
     type: Exclude<PaymentType, 'package'>;
@@ -27,6 +35,7 @@ export function QuickSaleModal({
   onClose,
   customers,
   services,
+  products = [],
   technicians = [],
   onSave,
 }: QuickSaleModalProps) {
@@ -62,15 +71,22 @@ export function QuickSaleModal({
     if (found) setCustomerName(found.fullName);
   };
 
-  const handlePickService = (name: string) => {
+  const handlePickItem = (name: string) => {
     setItemName(name);
-    const tpl = services.find((s) => s.name === name);
-    if (tpl && tpl.defaultPrice > 0) {
-      const singlePrice =
-        tpl.defaultSessions > 1
-          ? Math.round(tpl.defaultPrice / tpl.defaultSessions)
-          : tpl.defaultPrice;
-      setAmount(singlePrice);
+    if (type === 'single_service') {
+      const tpl = services.find((s) => s.name === name);
+      if (tpl && tpl.defaultPrice > 0) {
+        const singlePrice =
+          tpl.defaultSessions > 1
+            ? Math.round(tpl.defaultPrice / tpl.defaultSessions)
+            : tpl.defaultPrice;
+        setAmount(singlePrice);
+      }
+    } else {
+      const prod = products.find((p) => p.name === name);
+      if (prod && prod.price > 0) {
+        setAmount(prod.price);
+      }
     }
   };
 
@@ -97,8 +113,31 @@ export function QuickSaleModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Thu nhanh (Dịch vụ lẻ / Mỹ phẩm)">
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Thu nhanh (Dịch vụ lẻ / Mỹ phẩm)"
+      footer={
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+          >
+            Hủy
+          </button>
+          <button
+            type="submit"
+            form="quick-sale-form"
+            disabled={saving || amount <= 0}
+            className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+          >
+            {saving ? 'Đang lưu...' : 'Ghi nhận thu tiền'}
+          </button>
+        </div>
+      }
+    >
+      <form id="quick-sale-form" onSubmit={handleSubmit} className="space-y-3.5">
         <div className="grid grid-cols-2 gap-2">
           {[
             { key: 'single_service', label: 'Dịch vụ làm lẻ' },
@@ -126,20 +165,26 @@ export function QuickSaleModal({
           </label>
           <input
             required
-            list="amies-quick-services"
+            list={type === 'single_service' ? 'amies-quick-services' : 'amies-quick-products'}
             value={itemName}
-            onChange={(e) => handlePickService(e.target.value)}
+            onChange={(e) => handlePickItem(e.target.value)}
             placeholder={
               type === 'single_service'
                 ? 'VD: Lấy nhân mụn lẻ, Gội đầu dưỡng sinh...'
-                : 'VD: Kem chống nắng, Serum B5...'
+                : 'Chọn từ danh mục hoặc nhập tên mỹ phẩm...'
             }
             className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm"
           />
-          {type === 'single_service' && (
+          {type === 'single_service' ? (
             <datalist id="amies-quick-services">
               {services.map((s) => (
                 <option key={s.id} value={s.name} />
+              ))}
+            </datalist>
+          ) : (
+            <datalist id="amies-quick-products">
+              {products.map((p) => (
+                <option key={p.id} value={p.name} />
               ))}
             </datalist>
           )}
@@ -158,6 +203,15 @@ export function QuickSaleModal({
               value={amount}
               onChange={(e) => setAmount(Number(e.target.value))}
               className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm font-semibold"
+            />
+            <CurrencyHelper
+              amount={amount}
+              presets={[
+                { label: '200k', value: 200000 },
+                { label: '350k', value: 350000 },
+                { label: '500k', value: 500000 },
+              ]}
+              onSelect={setAmount}
             />
           </div>
           <div>
@@ -245,23 +299,6 @@ export function QuickSaleModal({
             placeholder="Ghi chú thêm..."
             className="w-full px-3.5 py-2 rounded-xl border border-spa-border text-sm"
           />
-        </div>
-
-        <div className="flex gap-2 pt-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            disabled={saving || amount <= 0}
-            className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-          >
-            {saving ? 'Đang lưu...' : 'Ghi nhận thu tiền'}
-          </button>
         </div>
       </form>
     </Modal>

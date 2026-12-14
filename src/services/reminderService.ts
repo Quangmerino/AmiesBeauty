@@ -1,5 +1,5 @@
-import type { Booking, Customer, CustomerPackage } from '../types/models';
-import { diffDaysFromToday, todayISO } from '../utils/format';
+import type { Customer, CustomerPackage, SpaAppointment } from '../types/models';
+import { diffDaysFromToday, normalizePhone, todayISO } from '../utils/format';
 
 export type ReminderGroup = 'overdue' | 'today' | 'upcoming';
 
@@ -11,7 +11,7 @@ export interface ReminderItem {
   customer: Customer;
   pkg: CustomerPackage;
   remainingSessions: number;
-  hasConfirmedBookingOnDueDate: boolean;
+  hasPlannedAppointment: boolean;
   remindedToday: boolean;
 }
 
@@ -21,13 +21,26 @@ export interface BirthdayItem {
   dayMonthLabel: string;
 }
 
+export interface LowSessionItem {
+  customer: Customer;
+  pkg: CustomerPackage;
+  remainingSessions: number;
+}
+
+export interface InactiveCustomerItem {
+  customer: Customer;
+  daysSinceLastVisit: number;
+  lastVisitDate: string;
+}
+
 export function buildReminders(
   customers: Customer[],
   packages: CustomerPackage[],
-  bookings: Booking[]
+  appointments: SpaAppointment[]
 ): ReminderItem[] {
   const customerMap = new Map<string, Customer>(customers.map((c) => [c.id, c]));
   const today = todayISO();
+  const plannedAppts = appointments.filter((a) => a.status === 'planned' && a.date >= today);
   const items: ReminderItem[] = [];
 
   for (const pkg of packages) {
@@ -46,11 +59,12 @@ export function buildReminders(
     else if (daysDiff === 0) group = 'today';
     else group = 'upcoming';
 
-    const hasConfirmedBookingOnDueDate = bookings.some(
-      (b) =>
-        b.date === pkg.nextDueDate &&
-        (b.customerId === customer.id || b.customerPhone === customer.phone) &&
-        (b.status === 'confirmed' || b.status === 'pending')
+    const cleanPhone = normalizePhone(customer.phone);
+    const hasPlannedAppointment = plannedAppts.some(
+      (a) =>
+        a.packageId === pkg.id ||
+        a.customerId === customer.id ||
+        (a.customerPhone && normalizePhone(a.customerPhone) === cleanPhone)
     );
 
     items.push({
@@ -61,7 +75,7 @@ export function buildReminders(
       customer,
       pkg,
       remainingSessions: remaining,
-      hasConfirmedBookingOnDueDate,
+      hasPlannedAppointment,
       remindedToday: pkg.lastRemindedAt === today,
     });
   }
@@ -101,4 +115,50 @@ export function buildBirthdayReminders(
   }
 
   return items.sort((a, b) => a.daysUntil - b.daysUntil);
+}
+
+export function buildLowSessionReminders(
+  customers: Customer[],
+  packages: CustomerPackage[]
+): LowSessionItem[] {
+  const customerMap = new Map(customers.map((c) => [c.id, c]));
+  const items: LowSessionItem[] = [];
+  for (const pkg of packages) {
+    if (pkg.status !== 'active' || pkg.totalSessions <= 1) continue;
+    const remaining = Math.max(0, pkg.totalSessions - pkg.usedSessions);
+    if (remaining > 0 && remaining <= 2) {
+      const customer = customerMap.get(pkg.customerId);
+      if (customer) {
+        items.push({ customer, pkg, remainingSessions: remaining });
+      }
+    }
+  }
+  return items.sort((a, b) => a.remainingSessions - b.remainingSessions);
+}
+
+export function buildInactiveCustomers(
+  customers: Customer[],
+  packages: CustomerPackage[],
+  inactiveDays = 60
+): InactiveCustomerItem[] {
+  const activeCustomerIds = new Set(
+    packages.filter((p) => p.status === 'active').map((p) => p.customerId)
+  );
+  const items: InactiveCustomerItem[] = [];
+
+  for (const customer of customers) {
+    if (activeCustomerIds.has(customer.id)) continue;
+    const lastDate = customer.lastVisitDate || customer.updatedAt.slice(0, 10);
+    if (!lastDate) continue;
+    const daysSince = -diffDaysFromToday(lastDate);
+    if (daysSince >= inactiveDays) {
+      items.push({
+        customer,
+        daysSinceLastVisit: daysSince,
+        lastVisitDate: lastDate,
+      });
+    }
+  }
+
+  return items.sort((a, b) => b.daysSinceLastVisit - a.daysSinceLastVisit);
 }

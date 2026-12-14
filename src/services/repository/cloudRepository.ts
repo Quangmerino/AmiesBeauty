@@ -13,7 +13,6 @@ import {
 } from 'firebase/firestore';
 import type {
   AppSettings,
-  Booking,
   Customer,
   CustomerPackage,
   CustomerPhoto,
@@ -22,12 +21,11 @@ import type {
   PaymentRecord,
   ServiceTemplate,
   SessionLog,
-  SlotOverride,
   SpaAppointment,
   SpaProduct,
 } from '../../types/models';
 import { getFirebaseServices, hasFirebaseConfig } from '../firebase/config';
-import { DEFAULT_SERVICES, DEFAULT_SETTINGS } from './localRepository';
+import { DEFAULT_SERVICES, DEFAULT_SETTINGS } from './defaults';
 import type { DataRepository } from './types';
 
 export { hasFirebaseConfig as hasCloudConfig };
@@ -68,8 +66,6 @@ async function commitSets(
 }
 
 export class CloudRepository implements DataRepository {
-  mode: 'cloud' = 'cloud';
-
   private get db(): Firestore {
     return getFirebaseServices().db;
   }
@@ -90,7 +86,14 @@ export class CloudRepository implements DataRepository {
   async getSettings(): Promise<AppSettings> {
     const snap = await getDoc(doc(this.db, 'settings', 'main'));
     if (!snap.exists()) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...(snap.data() as Partial<AppSettings>) };
+    const raw = snap.data() as Partial<AppSettings>;
+    return {
+      spaName: raw.spaName || DEFAULT_SETTINGS.spaName,
+      spaPhone: raw.spaPhone || DEFAULT_SETTINGS.spaPhone,
+      spaZaloPhone: raw.spaZaloPhone || DEFAULT_SETTINGS.spaZaloPhone,
+      spaAddress: raw.spaAddress ?? DEFAULT_SETTINGS.spaAddress,
+      technicians: raw.technicians || [],
+    };
   }
 
   async saveSettings(settings: AppSettings): Promise<void> {
@@ -99,31 +102,106 @@ export class CloudRepository implements DataRepository {
 
   async listServices(): Promise<ServiceTemplate[]> {
     const snap = await getDocs(collection(this.db, 'services'));
-    return snap.docs.map((d) => d.data() as ServiceTemplate);
+    return snap.docs
+      .map((d) => d.data() as ServiceTemplate)
+      .sort((a, b) => (b.displayPriority || 0) - (a.displayPriority || 0));
   }
 
   async saveService(service: ServiceTemplate): Promise<void> {
     await setDoc(doc(this.db, 'services', service.id), stripUndefined(service));
-    const { id, name, category, defaultPrice, defaultSessions, durationMinutes, publicDescription, imageUrl, displayPriority, publicOffers, isPublished } = service;
+    const {
+      id,
+      name,
+      category,
+      defaultPrice,
+      defaultSessions,
+      durationMinutes,
+      publicDescription,
+      imageUrl,
+      displayPriority,
+      publicOffers,
+      isPublished,
+    } = service;
     const ref = doc(this.db, 'publicCatalog', 'services', 'items', id);
-    if (isPublished) await setDoc(ref, stripUndefined({ id, name, category, defaultPrice, defaultSessions, durationMinutes, publicDescription, imageUrl, displayPriority, publicOffers }));
-    else await deleteDoc(ref);
+    if (isPublished) {
+      await setDoc(
+        ref,
+        stripUndefined({
+          id,
+          name,
+          category,
+          defaultPrice,
+          defaultSessions,
+          durationMinutes,
+          publicDescription,
+          imageUrl,
+          displayPriority: displayPriority || 0,
+          publicOffers,
+        })
+      );
+    } else {
+      await deleteDoc(ref);
+    }
   }
 
   async deleteService(id: string): Promise<void> {
-    await deleteDoc(doc(this.db, 'services', id));
-    await deleteDoc(doc(this.db, 'publicCatalog', 'services', 'items', id));
+    await Promise.all([
+      deleteDoc(doc(this.db, 'services', id)),
+      deleteDoc(doc(this.db, 'publicCatalog', 'services', 'items', id)),
+    ]);
+  }
+
+  async listProducts(): Promise<SpaProduct[]> {
+    const snap = await getDocs(collection(this.db, 'products'));
+    return snap.docs
+      .map((d) => d.data() as SpaProduct)
+      .sort((a, b) => (b.displayPriority || 0) - (a.displayPriority || 0));
+  }
+
+  async saveProduct(value: SpaProduct): Promise<void> {
+    await setDoc(doc(this.db, 'products', value.id), stripUndefined(value));
+    const {
+      id,
+      name,
+      category,
+      description,
+      price,
+      size,
+      imageUrl,
+      displayPriority,
+      isPublished,
+    } = value;
+    const ref = doc(this.db, 'publicCatalog', 'products', 'items', id);
+    if (isPublished) {
+      await setDoc(
+        ref,
+        stripUndefined({
+          id,
+          name,
+          category,
+          description,
+          price,
+          size,
+          imageUrl,
+          displayPriority,
+        })
+      );
+    } else {
+      await deleteDoc(ref);
+    }
+  }
+
+  async deleteProduct(id: string): Promise<void> {
+    await Promise.all([
+      deleteDoc(doc(this.db, 'products', id)),
+      deleteDoc(doc(this.db, 'publicCatalog', 'products', 'items', id)),
+    ]);
   }
 
   async listCustomers(): Promise<Customer[]> {
     const snap = await getDocs(collection(this.db, 'customers'));
     const list = snap.docs.map((d) => d.data() as Customer);
     return list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }
-
-  async getCustomer(id: string): Promise<Customer | undefined> {
-    const snap = await getDoc(doc(this.db, 'customers', id));
-    return snap.exists() ? (snap.data() as Customer) : undefined;
   }
 
   async saveCustomer(customer: Customer): Promise<void> {
@@ -133,7 +211,9 @@ export class CloudRepository implements DataRepository {
       stripUndefined(lightweightCustomer)
     );
     if (skinPhotos !== undefined) {
-      const existingSnap = await getDocs(collection(this.db, 'customers', customer.id, 'photos'));
+      const existingSnap = await getDocs(
+        collection(this.db, 'customers', customer.id, 'photos')
+      );
       const incomingIds = new Set(skinPhotos.map((p) => p.id));
       const toDelete = existingSnap.docs
         .filter((d) => !incomingIds.has(d.id))
@@ -213,16 +293,22 @@ export class CloudRepository implements DataRepository {
     await commitDeletes(this.db, refs);
   }
 
-  async listSessionLogs(customerId?: string, packageId?: string): Promise<SessionLog[]> {
+  async listSessionLogs(opts?: {
+    customerId?: string;
+    sinceDate?: string;
+  }): Promise<SessionLog[]> {
     const ref = collection(this.db, 'sessionLogs');
-    const q = packageId
-      ? query(ref, where('packageId', '==', packageId))
-      : customerId
-        ? query(ref, where('customerId', '==', customerId))
+    const q = opts?.customerId
+      ? query(ref, where('customerId', '==', opts.customerId))
+      : opts?.sinceDate
+        ? query(ref, where('date', '>=', opts.sinceDate))
         : ref;
     const snap = await getDocs(q);
     const list = snap.docs.map((d) => d.data() as SessionLog);
-    return list.sort((a, b) => b.date.localeCompare(a.date));
+    return list.sort((a, b) => {
+      const cmp = b.date.localeCompare(a.date);
+      return cmp !== 0 ? cmp : b.createdAt.localeCompare(a.createdAt);
+    });
   }
 
   async saveSessionLog(log: SessionLog): Promise<void> {
@@ -233,12 +319,15 @@ export class CloudRepository implements DataRepository {
     await deleteDoc(doc(this.db, 'sessionLogs', id));
   }
 
-  async listPayments(customerId?: string, packageId?: string): Promise<PaymentRecord[]> {
+  async listPayments(opts?: {
+    customerId?: string;
+    sinceDate?: string;
+  }): Promise<PaymentRecord[]> {
     const ref = collection(this.db, 'payments');
-    const q = packageId
-      ? query(ref, where('packageId', '==', packageId))
-      : customerId
-        ? query(ref, where('customerId', '==', customerId))
+    const q = opts?.customerId
+      ? query(ref, where('customerId', '==', opts.customerId))
+      : opts?.sinceDate
+        ? query(ref, where('paidAt', '>=', opts.sinceDate))
         : ref;
     const snap = await getDocs(q);
     const list = snap.docs.map((d) => d.data() as PaymentRecord);
@@ -253,8 +342,10 @@ export class CloudRepository implements DataRepository {
     await deleteDoc(doc(this.db, 'payments', id));
   }
 
-  async listExpenses(): Promise<ExpenseRecord[]> {
-    const snap = await getDocs(collection(this.db, 'expenses'));
+  async listExpenses(sinceDate?: string): Promise<ExpenseRecord[]> {
+    const ref = collection(this.db, 'expenses');
+    const q = sinceDate ? query(ref, where('date', '>=', sinceDate)) : ref;
+    const snap = await getDocs(q);
     const list = snap.docs.map((d) => d.data() as ExpenseRecord);
     return list.sort((a, b) => b.date.localeCompare(a.date));
   }
@@ -267,77 +358,42 @@ export class CloudRepository implements DataRepository {
     await deleteDoc(doc(this.db, 'expenses', id));
   }
 
-  async listBookings(date?: string): Promise<Booking[]> {
-    const ref = collection(this.db, 'bookings');
-    const q = date ? query(ref, where('date', '==', date)) : ref;
-    const snap = await getDocs(q);
-    const list = snap.docs.map((d) => d.data() as Booking);
-    return list.sort((a, b) => {
-      const dateCmp = a.date.localeCompare(b.date);
-      return dateCmp !== 0 ? dateCmp : a.timeSlot.localeCompare(b.timeSlot);
-    });
-  }
-
-  async saveBooking(booking: Booking): Promise<void> {
-    await setDoc(doc(this.db, 'bookings', booking.id), stripUndefined(booking));
-  }
-
-  async deleteBooking(id: string): Promise<void> {
-    await deleteDoc(doc(this.db, 'bookings', id));
-  }
-
-  async listSlotOverrides(date?: string): Promise<SlotOverride[]> {
-    const ref = collection(this.db, 'slotOverrides');
-    const q = date ? query(ref, where('date', '==', date)) : ref;
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as SlotOverride);
-  }
-
-  async saveSlotOverride(override: SlotOverride): Promise<void> {
-    await setDoc(doc(this.db, 'slotOverrides', override.id), stripUndefined(override));
-  }
-
   async listAppointments(): Promise<SpaAppointment[]> {
     const snap = await getDocs(collection(this.db, 'appointments'));
-    return snap.docs.map((d) => d.data() as SpaAppointment).sort((a,b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+    return snap.docs
+      .map((d) => d.data() as SpaAppointment)
+      .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
   }
-  async saveAppointment(value: SpaAppointment): Promise<void> { await setDoc(doc(this.db, 'appointments', value.id), stripUndefined(value)); }
-  async deleteAppointment(id: string): Promise<void> { await deleteDoc(doc(this.db, 'appointments', id)); }
-  async listProducts(): Promise<SpaProduct[]> { const snap = await getDocs(collection(this.db, 'products')); return snap.docs.map((d) => d.data() as SpaProduct); }
-  async saveProduct(value: SpaProduct): Promise<void> {
-    await setDoc(doc(this.db, 'products', value.id), stripUndefined(value));
-    const { id, name, category, description, price, size, imageUrl, displayPriority, isPublished } = value;
-    const ref = doc(this.db, 'publicCatalog', 'products', 'items', id);
-    if (isPublished) await setDoc(ref, stripUndefined({ id, name, category, description, price, size, imageUrl, displayPriority }));
-    else await deleteDoc(ref);
+
+  async saveAppointment(value: SpaAppointment): Promise<void> {
+    await setDoc(doc(this.db, 'appointments', value.id), stripUndefined(value));
   }
-  async deleteProduct(id: string): Promise<void> { await deleteDoc(doc(this.db, 'products', id)); await deleteDoc(doc(this.db, 'publicCatalog', 'products', 'items', id)); }
+
+  async deleteAppointment(id: string): Promise<void> {
+    await deleteDoc(doc(this.db, 'appointments', id));
+  }
 
   async exportAll(): Promise<ExportDataPayload> {
     const [
       settings,
       services,
+      products,
       customers,
       packages,
       sessionLogs,
       payments,
       expenses,
-      bookings,
-      slotOverrides,
       appointments,
-      products,
     ] = await Promise.all([
       this.getSettings(),
       this.listServices(),
+      this.listProducts(),
       this.listCustomers(),
       this.listPackages(),
       this.listSessionLogs(),
       this.listPayments(),
       this.listExpenses(),
-      this.listBookings(),
-      this.listSlotOverrides(),
       this.listAppointments(),
-      this.listProducts(),
     ]);
 
     const customersWithPhotos = await Promise.all(
@@ -348,32 +404,38 @@ export class CloudRepository implements DataRepository {
     );
 
     return {
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
       settings,
       services,
+      products,
       customers: customersWithPhotos,
       packages,
       sessionLogs,
       payments,
       expenses,
-      bookings,
-      slotOverrides,
       appointments,
-      products,
     };
   }
 
   async importAll(payload: ExportDataPayload): Promise<void> {
+    const cleanSettings: AppSettings = {
+      spaName: payload.settings?.spaName || DEFAULT_SETTINGS.spaName,
+      spaPhone: payload.settings?.spaPhone || DEFAULT_SETTINGS.spaPhone,
+      spaZaloPhone: payload.settings?.spaZaloPhone || DEFAULT_SETTINGS.spaZaloPhone,
+      spaAddress: payload.settings?.spaAddress,
+      technicians: payload.settings?.technicians || [],
+    };
+
     const sets: { ref: DocumentReference; data: Record<string, unknown> }[] = [
-      {
-        ref: doc(this.db, 'settings', 'main'),
-        data: stripUndefined({ ...DEFAULT_SETTINGS, ...payload.settings }),
-      },
+      { ref: doc(this.db, 'settings', 'main'), data: stripUndefined(cleanSettings) },
     ];
 
     for (const s of payload.services ?? []) {
       sets.push({ ref: doc(this.db, 'services', s.id), data: stripUndefined(s) });
+    }
+    for (const p of payload.products ?? []) {
+      sets.push({ ref: doc(this.db, 'products', p.id), data: stripUndefined(p) });
     }
     for (const c of payload.customers ?? []) {
       const { skinPhotos, ...light } = c;
@@ -397,14 +459,9 @@ export class CloudRepository implements DataRepository {
     for (const exp of payload.expenses ?? []) {
       sets.push({ ref: doc(this.db, 'expenses', exp.id), data: stripUndefined(exp) });
     }
-    for (const b of payload.bookings ?? []) {
-      sets.push({ ref: doc(this.db, 'bookings', b.id), data: stripUndefined(b) });
+    for (const a of payload.appointments ?? []) {
+      sets.push({ ref: doc(this.db, 'appointments', a.id), data: stripUndefined(a) });
     }
-    for (const o of payload.slotOverrides ?? []) {
-      sets.push({ ref: doc(this.db, 'slotOverrides', o.id), data: stripUndefined(o) });
-    }
-    for (const a of payload.appointments ?? []) sets.push({ ref: doc(this.db, 'appointments', a.id), data: stripUndefined(a) });
-    for (const p of payload.products ?? []) sets.push({ ref: doc(this.db, 'products', p.id), data: stripUndefined(p) });
 
     await commitSets(this.db, sets);
   }

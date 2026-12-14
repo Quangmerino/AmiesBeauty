@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Modal } from '../ui/Modal';
+import { CurrencyHelper } from '../ui/CurrencyHelper';
 import type { CustomerPackage } from '../../types/models';
 import { formatVND, todayISO } from '../../utils/format';
 
@@ -54,8 +55,31 @@ export function PaymentModal({ open, onClose, pkg, onConfirm }: PaymentModalProp
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Thu thêm tiền / Trả nợ">
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Thu thêm tiền / Trả nợ"
+      footer={
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+          >
+            Hủy
+          </button>
+          <button
+            type="submit"
+            form="payment-form"
+            disabled={saving || amount <= 0}
+            className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+          >
+            {saving ? 'Đang lưu...' : 'Xác nhận thu tiền'}
+          </button>
+        </div>
+      }
+    >
+      <form id="payment-form" onSubmit={handleSubmit} className="space-y-3.5">
         <div className="p-3.5 rounded-xl bg-spa-cream border border-spa-border space-y-1">
           <p className="text-xs text-spa-muted">{pkg.serviceName}</p>
           <div className="flex justify-between text-xs">
@@ -86,6 +110,14 @@ export function PaymentModal({ open, onClose, pkg, onConfirm }: PaymentModalProp
             value={amount}
             onChange={(e) => setAmount(Number(e.target.value))}
             className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm font-semibold"
+          />
+          <CurrencyHelper
+            amount={amount}
+            presets={[
+              ...(debt >= 200000 ? [{ label: '50%', value: Math.round(debt / 2) }] : []),
+              { label: 'Đóng đủ', value: debt },
+            ]}
+            onSelect={setAmount}
           />
         </div>
 
@@ -127,23 +159,6 @@ export function PaymentModal({ open, onClose, pkg, onConfirm }: PaymentModalProp
             placeholder="VD: Thu đợt 2..."
             className="w-full px-3.5 py-2 rounded-xl border border-spa-border text-sm"
           />
-        </div>
-
-        <div className="flex gap-2 pt-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            disabled={saving || amount <= 0}
-            className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-          >
-            {saving ? 'Đang lưu...' : 'Xác nhận thu tiền'}
-          </button>
         </div>
       </form>
     </Modal>

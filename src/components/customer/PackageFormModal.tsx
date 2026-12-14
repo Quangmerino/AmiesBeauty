@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Modal } from '../ui/Modal';
+import { CurrencyHelper } from '../ui/CurrencyHelper';
 import type {
   CustomerPackage,
   ServiceCategory,
@@ -45,6 +46,7 @@ export function PackageFormModal({
   const [paidAmount, setPaidAmount] = useState(1500000);
   const [method, setMethod] = useState<'cash' | 'transfer'>('transfer');
   const [purchasedAt, setPurchasedAt] = useState(todayISO());
+  const [expiresAt, setExpiresAt] = useState('');
   const [nextDueDate, setNextDueDate] = useState(todayISO());
   const [doFirstSessionNow, setDoFirstSessionNow] = useState(true);
   const [firstTechName, setFirstTechName] = useState('');
@@ -65,6 +67,7 @@ export function PackageFormModal({
       setTotalPrice(initial.totalPrice);
       setPaidAmount(initial.paidAmount);
       setPurchasedAt(initial.purchasedAt);
+      setExpiresAt(initial.expiresAt || '');
       setNextDueDate(initial.nextDueDate || '');
       setDoFirstSessionNow(false);
       setFirstTechName('');
@@ -87,6 +90,7 @@ export function PackageFormModal({
     }
     const today = todayISO();
     setPurchasedAt(today);
+    setExpiresAt('');
     setNextDueDate(today);
     setDoFirstSessionNow(true);
     setFirstTechName(activeTechs[0]?.name || '');
@@ -128,6 +132,7 @@ export function PackageFormModal({
           totalPrice: safePrice,
           paidAmount: Math.min(safePrice, initial.paidAmount),
           purchasedAt,
+          expiresAt: expiresAt || undefined,
           nextDueDate: isDone ? undefined : nextDueDate || initial.nextDueDate,
           status:
             initial.status === 'paused'
@@ -162,6 +167,7 @@ export function PackageFormModal({
         totalPrice: safePrice,
         paidAmount: safePaid,
         purchasedAt,
+        expiresAt: expiresAt || undefined,
         nextDueDate: computedNextDue,
         status: isDoneImmediately ? 'completed' : 'active',
         notes: notes.trim() || undefined,
@@ -189,8 +195,27 @@ export function PackageFormModal({
       open={open}
       onClose={onClose}
       title={isEditing ? 'Chỉnh sửa gói dịch vụ' : 'Thêm gói dịch vụ mới'}
+      footer={
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+          >
+            Hủy
+          </button>
+          <button
+            type="submit"
+            form="package-form"
+            disabled={saving}
+            className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+          >
+            {saving ? 'Đang lưu...' : isEditing ? 'Lưu thay đổi' : 'Tạo gói dịch vụ'}
+          </button>
+        </div>
+      }
     >
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+      <form id="package-form" onSubmit={handleSubmit} className="space-y-3.5">
         {!isEditing && services.length > 0 && (
           <div>
             <label className="block text-xs font-semibold text-spa-plum mb-1">
@@ -323,6 +348,7 @@ export function PackageFormModal({
                   onChange={(e) => setTotalPrice(Number(e.target.value))}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm"
                 />
+                <CurrencyHelper amount={totalPrice} />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-spa-plum mb-1">
@@ -336,6 +362,14 @@ export function PackageFormModal({
                   value={paidAmount}
                   onChange={(e) => setPaidAmount(Number(e.target.value))}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm"
+                />
+                <CurrencyHelper
+                  amount={paidAmount}
+                  presets={[
+                    { label: '50%', value: Math.round(totalPrice / 2) },
+                    { label: 'Đủ', value: totalPrice },
+                  ]}
+                  onSelect={setPaidAmount}
                 />
               </div>
             </div>
@@ -406,6 +440,37 @@ export function PackageFormModal({
         )}
 
         <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-xs font-semibold text-spa-plum">
+              Hạn sử dụng gói (tùy chọn)
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setExpiresAt(addDaysISO(purchasedAt, 180))}
+                className="text-[11px] font-semibold text-spa-rose-deep hover:underline"
+              >
+                +6 tháng
+              </button>
+              <span className="text-spa-muted">·</span>
+              <button
+                type="button"
+                onClick={() => setExpiresAt(addDaysISO(purchasedAt, 365))}
+                className="text-[11px] font-semibold text-spa-rose-deep hover:underline"
+              >
+                +12 tháng
+              </button>
+            </div>
+          </div>
+          <input
+            type="date"
+            value={expiresAt}
+            onChange={(e) => setExpiresAt(e.target.value)}
+            className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm"
+          />
+        </div>
+
+        <div>
           <label className="block text-xs font-semibold text-spa-plum mb-1">
             Ghi chú gói
           </label>
@@ -415,23 +480,6 @@ export function PackageFormModal({
             placeholder="Ghi chú ưu đãi, cam kết..."
             className="w-full px-3.5 py-2 rounded-xl border border-spa-border text-sm"
           />
-        </div>
-
-        <div className="flex gap-2 pt-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-          >
-            {saving ? 'Đang lưu...' : isEditing ? 'Lưu thay đổi' : 'Tạo gói dịch vụ'}
-          </button>
         </div>
       </form>
     </Modal>

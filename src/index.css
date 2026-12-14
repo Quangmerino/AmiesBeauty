@@ -13,6 +13,15 @@
     color: #2d2327;
     overscroll-behavior-y: contain;
   }
+
+  /* Chống Safari iOS tự động phóng to màn hình khi chạm vào ô nhập liệu */
+  @media (max-width: 640px) {
+    input:not([type='checkbox']):not([type='radio']),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
 }
 
 .safe-bottom {
