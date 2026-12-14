@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   TrendingUp,
   TrendingDown,
@@ -12,17 +12,21 @@ import {
   ShoppingBag,
   Receipt,
   Download,
+  Search,
+  MessageCircle,
+  CheckCircle2,
 } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
+import { ProgressBar } from '../components/ui/ProgressBar';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PaymentModal } from '../components/customer/PaymentModal';
 import { QuickSaleModal } from '../components/finance/QuickSaleModal';
 import { ExpenseModal } from '../components/finance/ExpenseModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
-import type { CustomerPackage, PaymentRecord } from '../types/models';
+import type { Customer, CustomerPackage, PaymentRecord } from '../types/models';
 import {
   CUSTOMER_SOURCE_LABELS,
   EXPENSE_CATEGORY_LABELS,
@@ -31,8 +35,12 @@ import {
   formatDateVN,
   formatShortVND,
   formatVND,
+  normalizePhone,
+  normalizeVietnamese,
   todayISO,
 } from '../utils/format';
+import { openZaloWithDebtReminder } from '../services/zaloService';
+import { getFriendlyErrorMessage } from '../utils/errors';
 
 type PeriodFilter = 'today' | 'this_month' | 'last_month' | 'all';
 type FinanceTab = 'income' | 'expenses' | 'debt' | 'ktv';
@@ -66,9 +74,19 @@ export function FinancePage() {
   } = useApp();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
+  const initialTabParam = searchParams.get('tab');
   const [period, setPeriod] = useState<PeriodFilter>('this_month');
-  const [tab, setTab] = useState<FinanceTab>('income');
+  const [tab, setTab] = useState<FinanceTab>(
+    initialTabParam === 'expenses' ||
+      initialTabParam === 'debt' ||
+      initialTabParam === 'ktv'
+      ? initialTabParam
+      : 'income'
+  );
+  const [debtQuery, setDebtQuery] = useState('');
+  const [settlingPkgId, setSettlingPkgId] = useState<string | null>(null);
   const [showQuickSale, setShowQuickSale] = useState(false);
   const [showExpense, setShowExpense] = useState(false);
   const [paymentPkg, setPaymentPkg] = useState<CustomerPackage | null>(null);
@@ -145,6 +163,90 @@ export function FinancePage() {
     () => debtList.reduce((s, item) => s + item.debt, 0),
     [debtList]
   );
+
+  const groupedDebtByCustomer = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        customer: Customer;
+        items: { pkg: CustomerPackage; debt: number }[];
+        totalDebt: number;
+      }
+    >();
+    for (const entry of debtList) {
+      if (!entry.customer) continue;
+      const existing = map.get(entry.customer.id) || {
+        customer: entry.customer,
+        items: [],
+        totalDebt: 0,
+      };
+      existing.items.push({ pkg: entry.pkg, debt: entry.debt });
+      existing.totalDebt += entry.debt;
+      map.set(entry.customer.id, existing);
+    }
+
+    const q = normalizeVietnamese(debtQuery);
+    const digits = normalizePhone(debtQuery);
+    return Array.from(map.values())
+      .filter((group) => {
+        if (!q && !digits) return true;
+        const matchName = q
+          ? normalizeVietnamese(group.customer.fullName).includes(q)
+          : false;
+        const matchPhone = digits
+          ? normalizePhone(group.customer.phone).includes(digits)
+          : false;
+        const matchService = q
+          ? group.items.some((i) => normalizeVietnamese(i.pkg.serviceName).includes(q))
+          : false;
+        return matchName || matchPhone || matchService;
+      })
+      .sort((a, b) => b.totalDebt - a.totalDebt);
+  }, [debtList, debtQuery]);
+
+  const handleQuickSettleDebt = async (pkg: CustomerPackage, customerName: string) => {
+    const debt = Math.max(0, pkg.totalPrice - pkg.paidAmount);
+    if (debt <= 0) return;
+    if (
+      !window.confirm(
+        `Xác nhận tất toán đủ ${formatVND(debt)} cho ${customerName} (${pkg.serviceName}) bằng Chuyển khoản hôm nay?`
+      )
+    ) {
+      return;
+    }
+    setSettlingPkgId(pkg.id);
+    try {
+      await recordPayment({
+        pkg,
+        amount: debt,
+        method: 'transfer',
+        paidAt: todayISO(),
+        note: 'Tất toán công nợ',
+      });
+      showToast(`Đã tất toán công nợ của ${customerName}`);
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setSettlingPkgId(null);
+    }
+  };
+
+  const handleZaloDebt = async (
+    customer: Customer,
+    items: { pkg: CustomerPackage; debt: number }[],
+    sumDebt: number
+  ) => {
+    const copied = await openZaloWithDebtReminder({
+      spaName: settings.spaName,
+      customerName: customer.fullName,
+      phone: customer.phone,
+      totalDebt: sumDebt,
+      items: items.map((i) => ({ serviceName: i.pkg.serviceName, debt: i.debt })),
+    });
+    if (copied) {
+      showToast('Đã copy tin nhắn đối chiếu công nợ & mở Zalo');
+    }
+  };
 
   // KTV / Technician performance summary in selected period
   const ktvStats = useMemo(() => {
@@ -542,7 +644,7 @@ export function FinancePage() {
 
       {/* TAB: DEBT */}
       {tab === 'debt' && (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {debtList.length === 0 ? (
             <EmptyState
               icon={<CreditCard className="w-6 h-6" />}
@@ -550,40 +652,134 @@ export function FinancePage() {
               description="Tất cả khách hàng đều đã tất toán đầy đủ."
             />
           ) : (
-            debtList.map(({ pkg, customer, debt }) => (
-              <Card key={pkg.id} className="flex items-center justify-between gap-2">
-                <div
-                  onClick={() => customer && navigate(`/customers/${customer.id}`)}
-                  className="min-w-0 cursor-pointer"
-                >
-                  <p className="text-xs font-bold text-spa-plum truncate">
-                    {customer?.fullName}
-                  </p>
-                  <p className="text-[11px] text-spa-muted truncate">{pkg.serviceName}</p>
-                  <p className="text-xs font-bold text-red-600 mt-0.5">
-                    Còn nợ: {formatVND(debt)}
+            <>
+              <Card className="grid grid-cols-3 gap-2 text-center bg-red-50/40 border-red-200/70">
+                <div>
+                  <p className="text-[10px] text-spa-muted">Tổng công nợ</p>
+                  <p className="text-sm font-bold text-red-600 mt-0.5">
+                    {formatShortVND(totalDebt)}
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {customer && (
-                    <a
-                      href={`tel:${customer.phone}`}
-                      className="p-2 rounded-xl bg-spa-cream border border-spa-border text-emerald-700"
-                      aria-label="Gọi khách"
-                    >
-                      <Phone className="w-3.5 h-3.5" />
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setPaymentPkg(pkg)}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
-                  >
-                    Thu nợ
-                  </button>
+                <div>
+                  <p className="text-[10px] text-spa-muted">Khách đang nợ</p>
+                  <p className="text-sm font-bold text-spa-plum mt-0.5">
+                    {groupedDebtByCustomer.length}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-spa-muted">Gói chưa đủ</p>
+                  <p className="text-sm font-bold text-spa-plum mt-0.5">
+                    {debtList.length}
+                  </p>
                 </div>
               </Card>
-            ))
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-spa-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={debtQuery}
+                  onChange={(e) => setDebtQuery(e.target.value)}
+                  placeholder="Tìm khách hàng, SĐT hoặc tên gói..."
+                  className="w-full pl-10 pr-4 py-2 rounded-2xl bg-white border border-spa-border text-xs focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
+                />
+              </div>
+
+              {groupedDebtByCustomer.length === 0 ? (
+                <EmptyState
+                  icon={<Search className="w-6 h-6" />}
+                  title="Không tìm thấy công nợ phù hợp"
+                  description="Thử tìm với tên hoặc số điện thoại khác."
+                />
+              ) : (
+                groupedDebtByCustomer.map(({ customer, items, totalDebt: custDebt }) => (
+                  <Card key={customer.id} className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div
+                        onClick={() => navigate(`/customers/${customer.id}?tab=payments`)}
+                        className="min-w-0 cursor-pointer"
+                      >
+                        <p className="text-sm font-bold text-spa-plum truncate">
+                          {customer.fullName}
+                        </p>
+                        <p className="text-[11px] text-spa-muted">
+                          {customer.phone} • {items.length} gói còn nợ
+                        </p>
+                      </div>
+                      <Badge variant="danger">Nợ {formatVND(custDebt)}</Badge>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <a
+                        href={`tel:${customer.phone}`}
+                        className="py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold flex items-center justify-center gap-1"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>Gọi khách</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleZaloDebt(customer, items, custDebt)}
+                        className="py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-700 text-xs font-semibold flex items-center justify-center gap-1"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>Nhắc nợ Zalo</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-spa-border/70">
+                      {items.map(({ pkg, debt }) => (
+                        <div
+                          key={pkg.id}
+                          className="p-2.5 rounded-xl bg-spa-cream/70 border border-spa-border space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-spa-plum truncate">
+                                {pkg.serviceName}
+                              </p>
+                              <p className="text-[10px] text-spa-muted">
+                                Mua {formatDateVN(pkg.purchasedAt)} • Đã trả{' '}
+                                {formatShortVND(pkg.paidAmount)}/{formatShortVND(pkg.totalPrice)}
+                              </p>
+                            </div>
+                            <span className="text-xs font-bold text-red-600 shrink-0">
+                              {formatVND(debt)}
+                            </span>
+                          </div>
+                          <ProgressBar
+                            value={pkg.paidAmount}
+                            max={pkg.totalPrice}
+                            colorClass="bg-emerald-500"
+                            bgClass="bg-red-200"
+                          />
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setPaymentPkg(pkg)}
+                              className="py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1"
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                              <span>Thu một phần / Đủ</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={settlingPkgId === pkg.id}
+                              onClick={() => handleQuickSettleDebt(pkg, customer.fullName)}
+                              className="py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-700 text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>
+                                {settlingPkgId === pkg.id ? 'Đang lưu...' : 'Tất toán nhanh'}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                ))
+              )}
+            </>
           )}
         </div>
       )}
@@ -672,6 +868,9 @@ export function FinancePage() {
         open={Boolean(paymentPkg)}
         onClose={() => setPaymentPkg(null)}
         pkg={paymentPkg}
+        customerName={
+          paymentPkg ? customerMap.get(paymentPkg.customerId)?.fullName : undefined
+        }
         onConfirm={async (input) => {
           await recordPayment(input);
           showToast('Đã ghi nhận thu nợ');

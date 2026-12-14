@@ -1,4 +1,4 @@
-import { formatDateVN, normalizePhone } from '../utils/format';
+import { formatDateVN, formatVND, normalizePhone } from '../utils/format';
 
 export interface ZaloReminderParams {
   spaName: string;
@@ -80,6 +80,24 @@ export async function openZaloWithWinback(params: {
   phone: string;
 }): Promise<boolean> {
   const shortName = getShortName(params.customerName);
-  const message = `Chào chị ${shortName}, lâu rồi chưa thấy chị ghé ${params.spaName} chăm sóc da. Dạo này da chị ổn chứ ạ? Cuối tuần này chị thu xếp ghé em soi da & chăm sóc thư giãn nhé, bên em có ưu đãi riêng tặng chị quay lại ạ!`;
+  const message = `Chào chị ${shortName}, lâu rồi chưa thấy chị ghé ${params.spaName} chăm sóc. Dạo này chị ổn chứ ạ? Cuối tuần này chị thu xếp ghé em thư giãn nhé, bên em có ưu đãi riêng tặng chị quay lại ạ!`;
+  return openZaloWithMessage(params.phone, message);
+}
+
+export async function openZaloWithDebtReminder(params: {
+  spaName: string;
+  customerName: string;
+  phone: string;
+  totalDebt: number;
+  items?: { serviceName: string; debt: number }[];
+}): Promise<boolean> {
+  const shortName = getShortName(params.customerName);
+  const detailText =
+    params.items && params.items.length > 1
+      ? ` (${params.items.map((i) => `${i.serviceName}: ${formatVND(i.debt)}`).join(', ')})`
+      : params.items && params.items.length === 1
+        ? ` cho gói ${params.items[0].serviceName}`
+        : '';
+  const message = `Chào chị ${shortName}, ${params.spaName} xin gửi thông tin đối chiếu công nợ hiện tại của chị${detailText} là ${formatVND(params.totalDebt)}. Khi nào thuận tiện chị thanh toán giúp em nhé. Em cảm ơn chị nhiều ạ!`;
   return openZaloWithMessage(params.phone, message);
 }

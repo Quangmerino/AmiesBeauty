@@ -1,5 +1,7 @@
 import { format, parseISO, differenceInCalendarDays, addDays } from 'date-fns';
 import type {
+  Customer,
+  CustomerServiceGroup,
   CustomerSource,
   ExpenseCategory,
   PaymentType,
@@ -130,12 +132,182 @@ export function exportToCsv(
 export const CATEGORY_LABELS: Record<ServiceCategory, string> = {
   hair_removal: 'Triệt lông',
   skincare: 'Chăm sóc da',
+  hair_wash: 'Gội đầu dưỡng sinh',
   acne_treatment: 'Điều trị mụn',
   filler_botox: 'Tiêm Filler / Botox',
   nail: 'Làm móng (Nail)',
   lash: 'Nối mi (Lash)',
   other: 'Dịch vụ khác',
 };
+
+export interface CustomerServiceGroupConfig {
+  key: CustomerServiceGroup;
+  label: string;
+  shortLabel: string;
+  tags: string[];
+  allergyPlaceholder: string;
+  fields: {
+    conditionLabel: string;
+    conditionPlaceholder: string;
+    preferenceLabel: string;
+    preferencePlaceholder: string;
+    productOrSpecLabel: string;
+    productOrSpecPlaceholder: string;
+    extraSpecLabel?: string;
+    extraSpecPlaceholder?: string;
+  };
+}
+
+export const CUSTOMER_SERVICE_GROUPS: CustomerServiceGroupConfig[] = [
+  {
+    key: 'skincare',
+    label: 'Chăm sóc da',
+    shortLabel: 'Chăm sóc da',
+    tags: [
+      'Mụn ẩn',
+      'Mụn viêm',
+      'Nám / Tàn nhang',
+      'Sẹo rỗ',
+      'Da nhạy cảm',
+      'Da khô / Thiếu ẩm',
+      'Da dầu lỗ chân lông to',
+      'Lão hóa',
+      'Phục hồi / Peel da',
+      'Tiêm Filler / Botox',
+    ],
+    allergyPlaceholder: 'VD: Dị ứng BHA, hương liệu, retinol...',
+    fields: {
+      conditionLabel: 'Mô tả tình trạng / bệnh lý da',
+      conditionPlaceholder: 'Tình trạng da, vùng mụn/nám, độ nhạy cảm...',
+      preferenceLabel: 'Phương pháp & Phác đồ điều trị',
+      preferencePlaceholder: 'Phác đồ buổi điều trị, liệu trình đề xuất...',
+      productOrSpecLabel: 'Sản phẩm chăm sóc tại nhà',
+      productOrSpecPlaceholder: 'VD: SRM Cetaphil, Serum B5, KCN...',
+      extraSpecLabel: 'Thông số máy / Liều lượng (Laser, Filler, Botox)',
+      extraSpecPlaceholder: 'VD: Diode Laser 14J, Juvederm 1cc môi, Botox 40U...',
+    },
+  },
+  {
+    key: 'hair_wash',
+    label: 'Gội đầu dưỡng sinh',
+    shortLabel: 'Gội đầu',
+    tags: [
+      'Đau mỏi cổ vai gáy',
+      'Mất ngủ / Stress',
+      'Rụng tóc',
+      'Da đầu dầu',
+      'Da đầu gàu / Ngứa',
+      'Tóc khô xơ',
+      'Thích ấn huyệt mạnh',
+      'Thích lực nhẹ nhàng',
+      'Thảo dược tự nhiên',
+    ],
+    allergyPlaceholder: 'VD: Dị ứng tinh dầu sả/gừng, nhạy cảm nước quá nóng...',
+    fields: {
+      conditionLabel: 'Tình trạng da đầu & cổ vai gáy',
+      conditionPlaceholder: 'VD: Da đầu dầu, hay đau mỏi vai gáy, khó ngủ...',
+      preferenceLabel: 'Lực massage & Yêu cầu riêng',
+      preferencePlaceholder: 'VD: Lực vừa - mạnh vùng vai gáy, nước ấm, không xông mặt...',
+      productOrSpecLabel: 'Thảo dược / Dầu gội & Tinh dầu ưa thích',
+      productOrSpecPlaceholder: 'VD: Nước gội bồ kết, tinh dầu bưởi, ủ xả phục hồi...',
+    },
+  },
+  {
+    key: 'nail',
+    label: 'Nail',
+    shortLabel: 'Nail',
+    tags: [
+      'Móng mỏng yếu',
+      'Móng ngắn',
+      'Sơn gel trơn',
+      'Úp móng / Nối bột',
+      'Vẽ nail / Đính đá',
+      'Mắt mèo / Ombre',
+      'French đầu móng',
+      'Chăm sóc da tay/chân',
+      'Form ngắn tự nhiên',
+    ],
+    allergyPlaceholder: 'VD: Nhạy cảm acetone, dễ rát khi hơ đèn UV...',
+    fields: {
+      conditionLabel: 'Form móng & Độ dài ưa thích',
+      conditionPlaceholder: 'VD: Form hạnh nhân ngắn, vuông bo góc, oval tự nhiên...',
+      preferenceLabel: 'Tone màu & Phong cách yêu thích',
+      preferencePlaceholder: 'VD: Nude hồng thạch, đỏ rượu, Hàn Quốc nhẹ nhàng...',
+      productOrSpecLabel: 'Tình trạng móng & Lưu ý kỹ thuật',
+      productOrSpecPlaceholder: 'VD: Móng mỏng cần sơn cứng móng, da khóe mỏng dễ chảy máu...',
+    },
+  },
+  {
+    key: 'lash',
+    label: 'Mi',
+    shortLabel: 'Mi',
+    tags: [
+      'Mi thật thưa / yếu',
+      'Mi thật khỏe',
+      'Mi Classic tự nhiên',
+      'Mi Volume / Katun',
+      'Mi thiết kế / Mi Thái',
+      'Mi mắt mèo / Baby Doll',
+      'Uốn mi Collagen',
+      'Mắt nhạy cảm / dễ cay',
+      'Dặm mi định kỳ',
+    ],
+    allergyPlaceholder: 'VD: Mắt dễ cay keo, đeo kính áp tròng...',
+    fields: {
+      conditionLabel: 'Dáng mi & Kiểu nối yêu thích',
+      conditionPlaceholder: 'VD: Mi Classic tự nhiên, Katun, Đuôi cá, Baby Doll...',
+      preferenceLabel: 'Thông số mi (Độ cong / Độ dài / Độ dày)',
+      preferencePlaceholder: 'VD: Cong C/CC, dài 9-10-11mm, dày 0.07...',
+      productOrSpecLabel: 'Keo nối & Lưu ý tình trạng mắt/mi thật',
+      productOrSpecPlaceholder: 'VD: Dùng keo ít cay, mắt hay chảy nước mắt, mi thật yếu...',
+    },
+  },
+  {
+    key: 'hair_removal',
+    label: 'Triệt lông',
+    shortLabel: 'Triệt lông',
+    tags: [
+      'Triệt nách',
+      'Triệt tay',
+      'Triệt chân',
+      'Triệt mép / mặt',
+      'Triệt bikini',
+      'Triệt toàn thân',
+      'Lông cứng / rậm',
+      'Viêm nang lông',
+      'Da nhạy cảm / dễ đỏ',
+    ],
+    allergyPlaceholder: 'VD: Da nhạy cảm nhiệt, đang dùng isotretinoin, có hình xăm vùng triệt...',
+    fields: {
+      conditionLabel: 'Vùng triệt & Tình trạng lông',
+      conditionPlaceholder: 'VD: Nách + nửa chân, lông dày đen, có viêm nang lông nhẹ...',
+      preferenceLabel: 'Thông số máy / Mức năng lượng',
+      preferencePlaceholder: 'VD: Diode Laser 12-14J, tần số 3Hz, làm lạnh tối đa...',
+      productOrSpecLabel: 'Phản ứng da & Lưu ý sau triệt',
+      productOrSpecPlaceholder: 'VD: Da hơi ửng đỏ 30 phút, bôi gel nha đam làm dịu...',
+    },
+  },
+];
+
+export const CUSTOMER_SERVICE_GROUP_MAP: Record<
+  CustomerServiceGroup,
+  CustomerServiceGroupConfig
+> = CUSTOMER_SERVICE_GROUPS.reduce(
+  (acc, item) => {
+    acc[item.key] = item;
+    return acc;
+  },
+  {} as Record<CustomerServiceGroup, CustomerServiceGroupConfig>
+);
+
+export function getEffectiveCustomerServices(
+  customer?: Pick<Customer, 'serviceGroups' | 'pathologyNotes' | 'treatmentProtocol' | 'homecareNotes' | 'deviceSettings'>
+): CustomerServiceGroup[] {
+  if (customer?.serviceGroups && customer.serviceGroups.length > 0) {
+    return customer.serviceGroups;
+  }
+  return ['skincare'];
+}
 
 export const CUSTOMER_SOURCE_LABELS: Record<CustomerSource, string> = {
   facebook: 'Facebook',

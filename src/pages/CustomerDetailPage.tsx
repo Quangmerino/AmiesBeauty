@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Phone,
@@ -38,23 +38,27 @@ import { useApp } from '../store/AppContext';
 import type { CustomerPackage, CustomerPhoto, PaymentRecord, SessionLog } from '../types/models';
 import {
   CATEGORY_LABELS,
+  CUSTOMER_SERVICE_GROUP_MAP,
   CUSTOMER_SOURCE_LABELS,
   PAYMENT_TYPE_LABELS,
   PHOTO_TAG_LABELS,
   diffDaysFromToday,
   formatDateVN,
+  formatShortVND,
   formatVND,
   generateId,
+  getEffectiveCustomerServices,
   todayISO,
 } from '../utils/format';
 import { compressImageFile } from '../utils/image';
 import { getFriendlyErrorMessage } from '../utils/errors';
-import { openZaloWithReminder } from '../services/zaloService';
+import { openZaloWithDebtReminder, openZaloWithReminder } from '../services/zaloService';
 
 type DetailTab = 'profile' | 'packages' | 'payments';
 
 export function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { showToast } = useToast();
   const {
@@ -78,7 +82,13 @@ export function CustomerDetailPage() {
     deletePayment,
   } = useApp();
 
-  const [tab, setTab] = useState<DetailTab>('profile');
+  const initialTabParam = searchParams.get('tab');
+  const [tab, setTab] = useState<DetailTab>(
+    initialTabParam === 'packages' || initialTabParam === 'payments'
+      ? initialTabParam
+      : 'profile'
+  );
+  const [settlingPkgId, setSettlingPkgId] = useState<string | null>(null);
   const [showEditCustomer, setShowEditCustomer] = useState(false);
   const [showAddPackage, setShowAddPackage] = useState(false);
   const [editingPkg, setEditingPkg] = useState<CustomerPackage | null>(null);
@@ -150,6 +160,64 @@ export function CustomerDetailPage() {
       </MobileShell>
     );
   }
+
+  const customerServices = getEffectiveCustomerServices(customer);
+  const isOnlySkincare =
+    customerServices.length === 1 && customerServices[0] === 'skincare';
+  const indebtedPackages = custPackages.filter((p) => p.totalPrice - p.paidAmount > 0);
+
+  const handleZaloDebtReminder = async (targetPkg?: CustomerPackage) => {
+    const items = targetPkg
+      ? [
+          {
+            serviceName: targetPkg.serviceName,
+            debt: Math.max(0, targetPkg.totalPrice - targetPkg.paidAmount),
+          },
+        ]
+      : indebtedPackages.map((p) => ({
+          serviceName: p.serviceName,
+          debt: Math.max(0, p.totalPrice - p.paidAmount),
+        }));
+    const total = items.reduce((s, i) => s + i.debt, 0);
+    if (total <= 0) return;
+    const copied = await openZaloWithDebtReminder({
+      spaName: settings.spaName,
+      customerName: customer.fullName,
+      phone: customer.phone,
+      totalDebt: total,
+      items,
+    });
+    if (copied) {
+      showToast('Đã copy tin nhắn đối chiếu công nợ & mở Zalo');
+    }
+  };
+
+  const handleQuickSettlePackage = async (pkg: CustomerPackage) => {
+    const debt = Math.max(0, pkg.totalPrice - pkg.paidAmount);
+    if (debt <= 0) return;
+    if (
+      !window.confirm(
+        `Xác nhận tất toán đủ ${formatVND(debt)} cho gói "${pkg.serviceName}" (Chuyển khoản, ngày hôm nay)?`
+      )
+    ) {
+      return;
+    }
+    setSettlingPkgId(pkg.id);
+    try {
+      await recordPayment({
+        pkg,
+        amount: debt,
+        method: 'transfer',
+        paidAt: todayISO(),
+        note: 'Tất toán công nợ',
+      });
+      showToast('Đã tất toán công nợ thành công');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setSettlingPkgId(null);
+    }
+  };
 
   const handleZalo = async () => {
     const firstActive = custPackages.find((p) => p.status === 'active');
@@ -339,18 +407,26 @@ export function CustomerDetailPage() {
       {/* Sub-tabs */}
       <div className="grid grid-cols-3 gap-1.5 p-1 bg-white border border-spa-border rounded-2xl">
         {[
-          { key: 'profile', label: 'Hồ sơ & Bệnh lý' },
+          { key: 'profile', label: 'Hồ sơ & DV' },
           { key: 'packages', label: `Gói (${custPackages.length})` },
-          { key: 'payments', label: 'Công nợ' },
+          {
+            key: 'payments',
+            label:
+              financialSummary.debt > 0
+                ? `Nợ ${formatShortVND(financialSummary.debt)}`
+                : 'Công nợ',
+          },
         ].map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setTab(t.key as DetailTab)}
-            className={`py-2 px-2 rounded-xl text-xs font-semibold transition-colors ${
+            className={`py-2 px-2 rounded-xl text-xs font-semibold transition-colors truncate ${
               tab === t.key
                 ? 'bg-spa-rose text-white shadow-sm'
-                : 'text-spa-muted hover:text-spa-plum'
+                : t.key === 'payments' && financialSummary.debt > 0
+                  ? 'text-red-600 hover:bg-red-50'
+                  : 'text-spa-muted hover:text-spa-plum'
             }`}
           >
             {t.label}
@@ -358,7 +434,7 @@ export function CustomerDetailPage() {
         ))}
       </div>
 
-      {/* TAB 1: PROFILE & PATHOLOGY */}
+      {/* TAB 1: PROFILE & SERVICES */}
       {tab === 'profile' && (
         <div className="space-y-3">
           {customer.allergies && (
@@ -376,7 +452,7 @@ export function CustomerDetailPage() {
           <Card className="space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
-                Thông tin & Tình trạng da
+                Dịch vụ & Tag khách hàng
               </h3>
               <div className="flex items-center gap-1.5">
                 {customer.source && (
@@ -391,63 +467,131 @@ export function CustomerDetailPage() {
                 )}
               </div>
             </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {customerServices.map((grp) => (
+                <Badge key={grp} variant="rose">
+                  {CUSTOMER_SERVICE_GROUP_MAP[grp]?.label || grp}
+                </Badge>
+              ))}
+            </div>
+
             {customer.skinConditions.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1.5 pt-1 border-t border-spa-border/60">
                 {customer.skinConditions.map((tag) => (
-                  <Badge key={tag} variant="rose">
+                  <Badge key={tag} variant="default">
                     {tag}
                   </Badge>
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-spa-muted">Chưa gắn tag bệnh lý.</p>
+              <p className="text-xs text-spa-muted">Chưa gắn tag tình trạng / nhu cầu.</p>
             )}
-            <div>
-              <p className="text-xs font-semibold text-spa-plum mb-1">
-                Mô tả bệnh lý chi tiết
-              </p>
-              <p className="text-xs text-spa-muted leading-relaxed">
-                {customer.pathologyNotes || 'Chưa có ghi chú bệnh lý.'}
-              </p>
-            </div>
           </Card>
 
-          <Card className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
-              Phác đồ & Thông số điều trị
-            </h3>
-            <div>
-              <p className="text-xs font-semibold text-spa-plum mb-1">
-                Phương pháp & Phác đồ điều trị
-              </p>
-              <p className="text-xs text-spa-muted leading-relaxed">
-                {customer.treatmentProtocol || 'Chưa cập nhật phác đồ.'}
-              </p>
-            </div>
-            {customer.homecareNotes && (
-              <div>
-                <p className="text-xs font-semibold text-spa-plum mb-1">
-                  Sản phẩm tại nhà
-                </p>
-                <p className="text-xs text-spa-muted leading-relaxed">
-                  {customer.homecareNotes}
-                </p>
-              </div>
-            )}
-            {customer.deviceSettings && (
-              <div className="p-2.5 rounded-xl bg-spa-cream border border-spa-border">
-                <p className="text-[11px] font-semibold text-spa-rose-deep">
-                  Thông số máy / Liều lượng (Filler, Botox)
-                </p>
-                <p className="text-xs text-spa-plum mt-0.5">{customer.deviceSettings}</p>
-              </div>
-            )}
-          </Card>
+          {/* Service-specific detail cards */}
+          {customerServices.map((grp) => {
+            const cfg = CUSTOMER_SERVICE_GROUP_MAP[grp];
+            if (grp === 'skincare') {
+              return (
+                <Card key="skincare" className="space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
+                    Chi tiết • {cfg.label}
+                  </h3>
+                  <div>
+                    <p className="text-xs font-semibold text-spa-plum mb-1">
+                      {cfg.fields.conditionLabel}
+                    </p>
+                    <p className="text-xs text-spa-muted leading-relaxed">
+                      {customer.pathologyNotes || 'Chưa có ghi chú.'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-spa-plum mb-1">
+                      {cfg.fields.preferenceLabel}
+                    </p>
+                    <p className="text-xs text-spa-muted leading-relaxed">
+                      {customer.treatmentProtocol || 'Chưa cập nhật phác đồ.'}
+                    </p>
+                  </div>
+                  {customer.homecareNotes && (
+                    <div>
+                      <p className="text-xs font-semibold text-spa-plum mb-1">
+                        {cfg.fields.productOrSpecLabel}
+                      </p>
+                      <p className="text-xs text-spa-muted leading-relaxed">
+                        {customer.homecareNotes}
+                      </p>
+                    </div>
+                  )}
+                  {customer.deviceSettings && (
+                    <div className="p-2.5 rounded-xl bg-spa-cream border border-spa-border">
+                      <p className="text-[11px] font-semibold text-spa-rose-deep">
+                        {cfg.fields.extraSpecLabel}
+                      </p>
+                      <p className="text-xs text-spa-plum mt-0.5">
+                        {customer.deviceSettings}
+                      </p>
+                    </div>
+                  )}
+                </Card>
+              );
+            }
+
+            const detail = customer.serviceDetails?.[grp];
+            return (
+              <Card key={grp} className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
+                  Chi tiết • {cfg.label}
+                </h3>
+                {!detail?.conditionNote &&
+                !detail?.preferenceNote &&
+                !detail?.productOrSpec ? (
+                  <p className="text-xs text-spa-muted">
+                    Chưa có ghi chú chi tiết cho dịch vụ {cfg.label.toLowerCase()}. Bấm "Sửa HS" để bổ sung.
+                  </p>
+                ) : (
+                  <>
+                    {detail?.conditionNote && (
+                      <div>
+                        <p className="text-xs font-semibold text-spa-plum mb-1">
+                          {cfg.fields.conditionLabel}
+                        </p>
+                        <p className="text-xs text-spa-muted leading-relaxed">
+                          {detail.conditionNote}
+                        </p>
+                      </div>
+                    )}
+                    {detail?.preferenceNote && (
+                      <div>
+                        <p className="text-xs font-semibold text-spa-plum mb-1">
+                          {cfg.fields.preferenceLabel}
+                        </p>
+                        <p className="text-xs text-spa-muted leading-relaxed">
+                          {detail.preferenceNote}
+                        </p>
+                      </div>
+                    )}
+                    {detail?.productOrSpec && (
+                      <div className="p-2.5 rounded-xl bg-spa-cream border border-spa-border">
+                        <p className="text-[11px] font-semibold text-spa-rose-deep">
+                          {cfg.fields.productOrSpecLabel}
+                        </p>
+                        <p className="text-xs text-spa-plum mt-0.5">
+                          {detail.productOrSpec}
+                        </p>
+                      </div>
+                    )}
+                  </>
+                )}
+              </Card>
+            );
+          })}
 
           <Card className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
-                Hình ảnh da ({photos.length})
+                {isOnlySkincare ? `Hình ảnh da (${photos.length})` : `Hình ảnh hồ sơ (${photos.length})`}
               </h3>
               <div className="flex items-center gap-1.5">
                 {photos.length >= 2 && (
@@ -778,52 +922,125 @@ export function CustomerDetailPage() {
               colorClass="bg-emerald-500"
               bgClass="bg-red-200"
             />
+            {financialSummary.debt > 0 && (
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleZaloDebtReminder()}
+                  className="py-2 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Nhắc nợ Zalo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (indebtedPackages[0]) setPaymentPkg(indebtedPackages[0]);
+                  }}
+                  className="py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm"
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>Thu nợ ngay</span>
+                </button>
+              </div>
+            )}
           </Card>
 
-          {custPackages.map((pkg) => {
-            const debt = Math.max(0, pkg.totalPrice - pkg.paidAmount);
-            return (
-              <Card key={pkg.id} className="space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h4 className="text-sm font-bold text-spa-plum">{pkg.serviceName}</h4>
-                    <p className="text-xs text-spa-muted">
-                      Mua ngày {formatDateVN(pkg.purchasedAt)}
-                    </p>
-                  </div>
-                  {debt === 0 ? (
-                    <Badge variant="success">Đã tất toán</Badge>
-                  ) : (
-                    <Badge variant="danger">Nợ {formatVND(debt)}</Badge>
-                  )}
-                </div>
+          {custPackages.length === 0 ? (
+            <EmptyState
+              icon={<CreditCard className="w-6 h-6" />}
+              title="Chưa có gói dịch vụ nào"
+              description="Thêm gói dịch vụ để theo dõi thanh toán và công nợ của khách."
+              action={
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPkg(null);
+                    setShowAddPackage(true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-spa-rose text-white text-xs font-semibold"
+                >
+                  + Thêm gói dịch vụ
+                </button>
+              }
+            />
+          ) : (
+            [...custPackages]
+              .sort(
+                (a, b) =>
+                  Math.max(0, b.totalPrice - b.paidAmount) -
+                  Math.max(0, a.totalPrice - a.paidAmount)
+              )
+              .map((pkg) => {
+                const debt = Math.max(0, pkg.totalPrice - pkg.paidAmount);
+                return (
+                  <Card key={pkg.id} className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="text-sm font-bold text-spa-plum truncate">
+                          {pkg.serviceName}
+                        </h4>
+                        <p className="text-xs text-spa-muted">
+                          Mua ngày {formatDateVN(pkg.purchasedAt)}
+                        </p>
+                      </div>
+                      {debt === 0 ? (
+                        <Badge variant="success">Đã tất toán</Badge>
+                      ) : (
+                        <Badge variant="danger">Nợ {formatVND(debt)}</Badge>
+                      )}
+                    </div>
 
-                <ProgressBar
-                  value={pkg.paidAmount}
-                  max={pkg.totalPrice}
-                  colorClass="bg-emerald-500"
-                  bgClass="bg-red-200"
-                />
+                    <ProgressBar
+                      value={pkg.paidAmount}
+                      max={pkg.totalPrice}
+                      colorClass="bg-emerald-500"
+                      bgClass="bg-red-200"
+                    />
 
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-spa-muted">
-                    Đã trả: <strong className="text-emerald-700">{formatVND(pkg.paidAmount)}</strong> /{' '}
-                    {formatVND(pkg.totalPrice)}
-                  </span>
-                  {debt > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setPaymentPkg(pkg)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
-                    >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      <span>Thu tiền</span>
-                    </button>
-                  )}
-                </div>
-              </Card>
-            );
-          })}
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-spa-muted">
+                        Đã trả:{' '}
+                        <strong className="text-emerald-700">
+                          {formatVND(pkg.paidAmount)}
+                        </strong>{' '}
+                        / {formatVND(pkg.totalPrice)}
+                      </span>
+                    </div>
+
+                    {debt > 0 && (
+                      <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-spa-border/70">
+                        <button
+                          type="button"
+                          onClick={() => setPaymentPkg(pkg)}
+                          className="py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1"
+                        >
+                          <CreditCard className="w-3.5 h-3.5" />
+                          <span>Thu tiền</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={settlingPkgId === pkg.id}
+                          onClick={() => handleQuickSettlePackage(pkg)}
+                          className="py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{settlingPkgId === pkg.id ? 'Đang lưu...' : 'Tất toán'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleZaloDebtReminder(pkg)}
+                          className="py-1.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-semibold flex items-center justify-center gap-1"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>Nhắc Zalo</span>
+                        </button>
+                      </div>
+                    )}
+                  </Card>
+                );
+              })
+          )}
 
           {custPayments.length > 0 && (
             <Card className="space-y-2">
@@ -919,6 +1136,7 @@ export function CustomerDetailPage() {
         open={Boolean(paymentPkg)}
         onClose={() => setPaymentPkg(null)}
         pkg={paymentPkg}
+        customerName={customer.fullName}
         onConfirm={async (input) => {
           await recordPayment(input);
           showToast('Đã ghi nhận thanh toán');

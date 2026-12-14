@@ -351,7 +351,7 @@ export function DashboardPage() {
           </p>
         </Card>
 
-        <Card onClick={() => navigate('/finance')} className="space-y-1">
+        <Card onClick={() => navigate('/finance?tab=debt')} className="space-y-1">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-spa-muted">Tổng công nợ</span>
             <CreditCard className="w-4 h-4 text-red-500" />

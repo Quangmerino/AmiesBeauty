@@ -1,14 +1,25 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Plus, Phone, AlertTriangle, ChevronRight, Users } from 'lucide-react';
+import {
+  Search,
+  Plus,
+  Phone,
+  AlertTriangle,
+  ChevronRight,
+  Users,
+  CreditCard,
+} from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { CustomerFormModal } from '../components/customer/CustomerFormModal';
+import { PaymentModal } from '../components/customer/PaymentModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
+import type { CustomerPackage } from '../types/models';
 import {
+  CUSTOMER_SERVICE_GROUP_MAP,
   CUSTOMER_SOURCE_LABELS,
   diffDaysFromToday,
   formatShortVND,
@@ -19,19 +30,24 @@ import {
 type FilterType = 'all' | 'low_sessions' | 'has_debt' | 'overdue';
 
 export function CustomersPage() {
-  const { customers, packages, saveCustomer } = useApp();
+  const { customers, packages, saveCustomer, recordPayment } = useApp();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterType>('all');
   const [showAdd, setShowAdd] = useState(false);
+  const [quickPayTarget, setQuickPayTarget] = useState<{
+    pkg: CustomerPackage;
+    customerName: string;
+  } | null>(null);
 
   const enriched = useMemo(() => {
     return customers.map((c) => {
       const custPkgs = packages.filter((p) => p.customerId === c.id);
       const activePkgs = custPkgs.filter((p) => p.status === 'active');
-      const totalDebt = custPkgs.reduce(
+      const indebtedPkgs = custPkgs.filter((p) => p.totalPrice - p.paidAmount > 0);
+      const totalDebt = indebtedPkgs.reduce(
         (sum, p) => sum + Math.max(0, p.totalPrice - p.paidAmount),
         0
       );
@@ -48,6 +64,7 @@ export function CustomersPage() {
       return {
         customer: c,
         activeCount: activePkgs.length,
+        indebtedPkgs,
         totalDebt,
         minRemaining: minRemaining === Infinity ? null : minRemaining,
         hasLowSession,
@@ -55,6 +72,11 @@ export function CustomersPage() {
       };
     });
   }, [customers, packages]);
+
+  const debtCount = useMemo(
+    () => enriched.filter((item) => item.totalDebt > 0).length,
+    [enriched]
+  );
 
   const filtered = useMemo(() => {
     const q = normalizeVietnamese(query);
@@ -65,7 +87,10 @@ export function CustomersPage() {
         const matchPhone = digits
           ? normalizePhone(item.customer.phone).includes(digits)
           : false;
-        if (!matchName && !matchPhone) return false;
+        const matchTag = q
+          ? item.customer.skinConditions.some((t) => normalizeVietnamese(t).includes(q))
+          : false;
+        if (!matchName && !matchPhone && !matchTag) return false;
       }
       if (filter === 'low_sessions') return item.hasLowSession;
       if (filter === 'has_debt') return item.totalDebt > 0;
@@ -76,8 +101,8 @@ export function CustomersPage() {
 
   const chips: { key: FilterType; label: string }[] = [
     { key: 'all', label: `Tất cả (${customers.length})` },
+    { key: 'has_debt', label: `Đang còn nợ${debtCount > 0 ? ` (${debtCount})` : ''}` },
     { key: 'low_sessions', label: 'Sắp hết buổi (≤ 2)' },
-    { key: 'has_debt', label: 'Đang còn nợ' },
     { key: 'overdue', label: 'Quá hạn chăm sóc' },
   ];
 
@@ -101,7 +126,7 @@ export function CustomersPage() {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Tìm theo tên hoặc số điện thoại..."
+          placeholder="Tìm theo tên, SĐT hoặc tag..."
           className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-white border border-spa-border text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
         />
       </div>
@@ -140,60 +165,95 @@ export function CustomersPage() {
         />
       ) : (
         <div className="space-y-3">
-          {filtered.map(({ customer, activeCount, totalDebt, hasLowSession, hasOverdue }) => (
-            <Card
-              key={customer.id}
-              onClick={() => navigate(`/customers/${customer.id}`)}
-              className="space-y-2.5"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-spa-plum truncate">
-                      {customer.fullName}
-                    </h3>
-                    {customer.allergies && (
-                      <span title={customer.allergies} className="text-red-500 shrink-0">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                      </span>
+          {filtered.map(
+            ({ customer, activeCount, indebtedPkgs, totalDebt, hasLowSession, hasOverdue }) => (
+              <Card
+                key={customer.id}
+                onClick={() => navigate(`/customers/${customer.id}`)}
+                className="space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-spa-plum truncate">
+                        {customer.fullName}
+                      </h3>
+                      {customer.allergies && (
+                        <span title={customer.allergies} className="text-red-500 shrink-0">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-spa-muted flex items-center gap-1 mt-0.5">
+                      <Phone className="w-3 h-3" />
+                      <span>{customer.phone}</span>
+                    </p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-spa-muted shrink-0 mt-1" />
+                </div>
+
+                {customer.serviceGroups && customer.serviceGroups.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {customer.serviceGroups.map((grp) => (
+                      <Badge key={grp} variant="rose">
+                        {CUSTOMER_SERVICE_GROUP_MAP[grp]?.shortLabel || grp}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+
+                {customer.skinConditions.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {customer.skinConditions.slice(0, 3).map((tag) => (
+                      <Badge key={tag} variant="default">
+                        {tag}
+                      </Badge>
+                    ))}
+                    {customer.skinConditions.length > 3 && (
+                      <Badge variant="neutral">+{customer.skinConditions.length - 3}</Badge>
                     )}
                   </div>
-                  <p className="text-xs text-spa-muted flex items-center gap-1 mt-0.5">
-                    <Phone className="w-3 h-3" />
-                    <span>{customer.phone}</span>
-                  </p>
-                </div>
-                <ChevronRight className="w-4 h-4 text-spa-muted shrink-0 mt-1" />
-              </div>
+                )}
 
-              {customer.skinConditions.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {customer.skinConditions.slice(0, 3).map((tag) => (
-                    <Badge key={tag} variant="default">
-                      {tag}
-                    </Badge>
-                  ))}
-                  {customer.skinConditions.length > 3 && (
-                    <Badge variant="neutral">+{customer.skinConditions.length - 3}</Badge>
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-spa-border/70">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <Badge variant="neutral">{activeCount} gói đang chạy</Badge>
+                    {customer.source && (
+                      <Badge variant="neutral">
+                        {CUSTOMER_SOURCE_LABELS[customer.source]}
+                      </Badge>
+                    )}
+                    {hasLowSession && <Badge variant="warning">Sắp hết buổi</Badge>}
+                    {hasOverdue && <Badge variant="danger">Quá hạn chu kỳ</Badge>}
+                    {totalDebt > 0 && (
+                      <Badge variant="danger">Nợ {formatShortVND(totalDebt)}</Badge>
+                    )}
+                  </div>
+
+                  {totalDebt > 0 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (indebtedPkgs.length === 1) {
+                          setQuickPayTarget({
+                            pkg: indebtedPkgs[0],
+                            customerName: customer.fullName,
+                          });
+                        } else {
+                          navigate(`/customers/${customer.id}?tab=payments`);
+                        }
+                      }}
+                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold shadow-sm"
+                    >
+                      <CreditCard className="w-3 h-3" />
+                      <span>Thu nợ</span>
+                    </button>
                   )}
                 </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-spa-border/70">
-                <Badge variant="neutral">{activeCount} gói đang chạy</Badge>
-                {customer.source && (
-                  <Badge variant="neutral">
-                    {CUSTOMER_SOURCE_LABELS[customer.source]}
-                  </Badge>
-                )}
-                {hasLowSession && <Badge variant="warning">Sắp hết buổi</Badge>}
-                {hasOverdue && <Badge variant="danger">Quá hạn chu kỳ</Badge>}
-                {totalDebt > 0 && (
-                  <Badge variant="danger">Nợ {formatShortVND(totalDebt)}</Badge>
-                )}
-              </div>
-            </Card>
-          ))}
+              </Card>
+            )
+          )}
         </div>
       )}
 
@@ -204,6 +264,17 @@ export function CustomersPage() {
         onSave={async (c) => {
           await saveCustomer(c);
           showToast('Đã thêm khách hàng mới');
+        }}
+      />
+
+      <PaymentModal
+        open={Boolean(quickPayTarget)}
+        onClose={() => setQuickPayTarget(null)}
+        pkg={quickPayTarget?.pkg || null}
+        customerName={quickPayTarget?.customerName}
+        onConfirm={async (input) => {
+          await recordPayment(input);
+          showToast('Đã ghi nhận thu nợ');
         }}
       />
     </MobileShell>

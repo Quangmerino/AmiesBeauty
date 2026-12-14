@@ -1,11 +1,25 @@
 export type ServiceCategory =
   | 'hair_removal'
   | 'skincare'
+  | 'hair_wash'
   | 'acne_treatment'
   | 'filler_botox'
   | 'nail'
   | 'lash'
   | 'other';
+
+export type CustomerServiceGroup =
+  | 'skincare'
+  | 'hair_wash'
+  | 'nail'
+  | 'lash'
+  | 'hair_removal';
+
+export interface CustomerServiceDetail {
+  conditionNote?: string;
+  preferenceNote?: string;
+  productOrSpec?: string;
+}
 
 export interface ServiceOffer {
   label: string;
@@ -92,6 +106,8 @@ export interface Customer {
   birthday?: string;
   source?: CustomerSource;
   allergies?: string;
+  serviceGroups?: CustomerServiceGroup[];
+  serviceDetails?: Partial<Record<CustomerServiceGroup, CustomerServiceDetail>>;
   skinConditions: string[];
   pathologyNotes: string;
   treatmentProtocol: string;
