@@ -4,11 +4,10 @@ import {
   ArrowLeft,
   Camera,
   Edit3,
-  Eye,
-  EyeOff,
   Globe,
   Package,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -80,6 +79,8 @@ export function CatalogPage() {
   const prodFileRef = useRef<HTMLInputElement>(null);
 
   const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
   const [srvError, setSrvError] = useState('');
   const [prodError, setProdError] = useState('');
 
@@ -277,30 +278,63 @@ export function CatalogPage() {
   };
 
   const toggleServicePublish = async (s: ServiceTemplate) => {
+    if (togglingId) return;
+    setTogglingId(s.id);
+    const nextState = !s.isPublished;
     try {
-      await saveService({ ...s, isPublished: !s.isPublished });
+      await saveService({ ...s, isPublished: nextState });
       showToast(
-        !s.isPublished ? 'Đã bật hiển thị lên website' : 'Đã ẩn khỏi website',
-        'info'
+        nextState
+          ? `Đã bật hiển thị "${s.name}" lên Website`
+          : `Đã ẩn "${s.name}" khỏi Website`,
+        'success'
       );
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setTogglingId(null);
     }
   };
 
   const toggleProductPublish = async (p: SpaProduct) => {
+    if (togglingId) return;
+    setTogglingId(p.id);
+    const nextState = !p.isPublished;
     try {
       await saveProduct({
         ...p,
-        isPublished: !p.isPublished,
+        isPublished: nextState,
         updatedAt: new Date().toISOString(),
       });
       showToast(
-        !p.isPublished ? 'Đã bật hiển thị lên website' : 'Đã ẩn khỏi website',
-        'info'
+        nextState
+          ? `Đã bật hiển thị "${p.name}" lên Website`
+          : `Đã ẩn "${p.name}" khỏi Website`,
+        'success'
       );
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const handleSyncAllToWebsite = async () => {
+    if (syncingAll) return;
+    setSyncingAll(true);
+    try {
+      await Promise.all([
+        ...services.map((s) => saveService(s)),
+        ...products.map((p) => saveProduct(p)),
+      ]);
+      showToast(
+        `Đã đồng bộ ${publishedServicesCount} dịch vụ & ${publishedProductsCount} sản phẩm lên Website`,
+        'success'
+      );
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setSyncingAll(false);
     }
   };
 
@@ -320,28 +354,39 @@ export function CatalogPage() {
       }
     >
       {/* Summary banner */}
-      <Card className="flex items-center justify-between gap-2 bg-gradient-to-r from-spa-rose-soft/60 to-white">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-spa-rose/15 text-spa-rose-deep flex items-center justify-center shrink-0">
-            <Globe className="w-5 h-5" />
+      <Card className="space-y-2.5 bg-gradient-to-r from-spa-rose-soft/60 to-white">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-spa-rose/15 text-spa-rose-deep flex items-center justify-center shrink-0">
+              <Globe className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-spa-plum">
+                Đồng bộ trực tiếp lên Website
+              </p>
+              <p className="text-[11px] text-spa-muted">
+                Đang hiện: <strong>{publishedServicesCount}</strong> dịch vụ •{' '}
+                <strong>{publishedProductsCount}</strong> sản phẩm
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-spa-plum">
-              Đồng bộ trực tiếp lên Website
-            </p>
-            <p className="text-[11px] text-spa-muted">
-              Đang hiển thị: <strong>{publishedServicesCount}</strong> dịch vụ •{' '}
-              <strong>{publishedProductsCount}</strong> sản phẩm
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={tab === 'services' ? openAddService : openAddProduct}
+            className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-xs font-semibold shadow-soft"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{tab === 'services' ? 'Thêm DV' : 'Thêm SP'}</span>
+          </button>
         </div>
         <button
           type="button"
-          onClick={tab === 'services' ? openAddService : openAddProduct}
-          className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-xs font-semibold shadow-soft"
+          onClick={handleSyncAllToWebsite}
+          disabled={syncingAll}
+          className="w-full py-1.5 rounded-xl bg-white/90 border border-spa-border text-spa-plum text-[11px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60"
         >
-          <Plus className="w-4 h-4" />
-          <span>{tab === 'services' ? 'Thêm DV' : 'Thêm SP'}</span>
+          <RefreshCw className={`w-3.5 h-3.5 text-spa-rose-deep ${syncingAll ? 'animate-spin' : ''}`} />
+          <span>{syncingAll ? 'Đang đồng bộ lên Website...' : 'Đồng bộ lại toàn bộ lên Website'}</span>
         </button>
       </Card>
 
@@ -403,8 +448,8 @@ export function CatalogPage() {
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <h3 className="text-sm font-bold text-spa-plum truncate">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-sm font-bold text-spa-plum leading-snug break-words">
                         {s.name}
                       </h3>
                       <Badge variant={s.isPublished ? 'success' : 'neutral'}>
@@ -427,27 +472,31 @@ export function CatalogPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-spa-border/70">
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-spa-border/70">
                   <button
                     type="button"
+                    disabled={togglingId === s.id}
                     onClick={() => toggleServicePublish(s)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
-                      s.isPublished
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-spa-cream text-spa-muted border-spa-border'
-                    }`}
+                    className="inline-flex items-center gap-2 py-1 text-xs font-semibold text-spa-plum disabled:opacity-60"
                   >
-                    {s.isPublished ? (
-                      <>
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Đang hiện trên Web</span>
-                      </>
-                    ) : (
-                      <>
-                        <EyeOff className="w-3.5 h-3.5" />
-                        <span>Bật hiện lên Web</span>
-                      </>
-                    )}
+                    <span
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                        s.isPublished ? 'bg-emerald-500' : 'bg-stone-300'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                          s.isPublished ? 'translate-x-4' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </span>
+                    <span className="whitespace-nowrap">
+                      {togglingId === s.id
+                        ? 'Đang cập nhật...'
+                        : s.isPublished
+                          ? 'Đang hiện trên Web'
+                          : 'Bật hiện lên Web'}
+                    </span>
                   </button>
                   <div className="flex items-center gap-1">
                     <button
@@ -508,8 +557,8 @@ export function CatalogPage() {
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <h3 className="text-sm font-bold text-spa-plum truncate">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-sm font-bold text-spa-plum leading-snug break-words">
                         {p.name}
                       </h3>
                       <Badge variant={p.isPublished ? 'success' : 'neutral'}>
@@ -532,27 +581,31 @@ export function CatalogPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-spa-border/70">
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-spa-border/70">
                   <button
                     type="button"
+                    disabled={togglingId === p.id}
                     onClick={() => toggleProductPublish(p)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
-                      p.isPublished
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-spa-cream text-spa-muted border-spa-border'
-                    }`}
+                    className="inline-flex items-center gap-2 py-1 text-xs font-semibold text-spa-plum disabled:opacity-60"
                   >
-                    {p.isPublished ? (
-                      <>
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Đang hiện trên Web</span>
-                      </>
-                    ) : (
-                      <>
-                        <EyeOff className="w-3.5 h-3.5" />
-                        <span>Bật hiện lên Web</span>
-                      </>
-                    )}
+                    <span
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                        p.isPublished ? 'bg-emerald-500' : 'bg-stone-300'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                          p.isPublished ? 'translate-x-4' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </span>
+                    <span className="whitespace-nowrap">
+                      {togglingId === p.id
+                        ? 'Đang cập nhật...'
+                        : p.isPublished
+                          ? 'Đang hiện trên Web'
+                          : 'Bật hiện lên Web'}
+                    </span>
                   </button>
                   <div className="flex items-center gap-1">
                     <button

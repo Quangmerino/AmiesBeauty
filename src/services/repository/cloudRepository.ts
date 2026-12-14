@@ -108,7 +108,6 @@ export class CloudRepository implements DataRepository {
   }
 
   async saveService(service: ServiceTemplate): Promise<void> {
-    await setDoc(doc(this.db, 'services', service.id), stripUndefined(service));
     const {
       id,
       name,
@@ -122,10 +121,12 @@ export class CloudRepository implements DataRepository {
       publicOffers,
       isPublished,
     } = service;
-    const ref = doc(this.db, 'publicCatalog', 'services', 'items', id);
+    const batch = writeBatch(this.db);
+    batch.set(doc(this.db, 'services', id), stripUndefined(service));
+    const publicRef = doc(this.db, 'publicCatalog', 'services', 'items', id);
     if (isPublished) {
-      await setDoc(
-        ref,
+      batch.set(
+        publicRef,
         stripUndefined({
           id,
           name,
@@ -140,15 +141,16 @@ export class CloudRepository implements DataRepository {
         })
       );
     } else {
-      await deleteDoc(ref);
+      batch.delete(publicRef);
     }
+    await batch.commit();
   }
 
   async deleteService(id: string): Promise<void> {
-    await Promise.all([
-      deleteDoc(doc(this.db, 'services', id)),
-      deleteDoc(doc(this.db, 'publicCatalog', 'services', 'items', id)),
-    ]);
+    const batch = writeBatch(this.db);
+    batch.delete(doc(this.db, 'services', id));
+    batch.delete(doc(this.db, 'publicCatalog', 'services', 'items', id));
+    await batch.commit();
   }
 
   async listProducts(): Promise<SpaProduct[]> {
@@ -159,7 +161,6 @@ export class CloudRepository implements DataRepository {
   }
 
   async saveProduct(value: SpaProduct): Promise<void> {
-    await setDoc(doc(this.db, 'products', value.id), stripUndefined(value));
     const {
       id,
       name,
@@ -171,10 +172,12 @@ export class CloudRepository implements DataRepository {
       displayPriority,
       isPublished,
     } = value;
-    const ref = doc(this.db, 'publicCatalog', 'products', 'items', id);
+    const batch = writeBatch(this.db);
+    batch.set(doc(this.db, 'products', id), stripUndefined(value));
+    const publicRef = doc(this.db, 'publicCatalog', 'products', 'items', id);
     if (isPublished) {
-      await setDoc(
-        ref,
+      batch.set(
+        publicRef,
         stripUndefined({
           id,
           name,
@@ -183,19 +186,20 @@ export class CloudRepository implements DataRepository {
           price,
           size,
           imageUrl,
-          displayPriority,
+          displayPriority: displayPriority || 0,
         })
       );
     } else {
-      await deleteDoc(ref);
+      batch.delete(publicRef);
     }
+    await batch.commit();
   }
 
   async deleteProduct(id: string): Promise<void> {
-    await Promise.all([
-      deleteDoc(doc(this.db, 'products', id)),
-      deleteDoc(doc(this.db, 'publicCatalog', 'products', 'items', id)),
-    ]);
+    const batch = writeBatch(this.db);
+    batch.delete(doc(this.db, 'products', id));
+    batch.delete(doc(this.db, 'publicCatalog', 'products', 'items', id));
+    await batch.commit();
   }
 
   async listCustomers(): Promise<Customer[]> {
