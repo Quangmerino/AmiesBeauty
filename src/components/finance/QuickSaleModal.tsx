@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Modal } from '../ui/Modal';
 import { CurrencyHelper } from '../ui/CurrencyHelper';
+import { FormErrorBanner } from '../ui/FormErrorBanner';
+import { useToast } from '../ui/Toast';
 import type {
   Customer,
   PaymentType,
@@ -9,6 +11,7 @@ import type {
   Technician,
 } from '../../types/models';
 import { todayISO } from '../../utils/format';
+import { getFriendlyErrorMessage } from '../../utils/errors';
 
 interface QuickSaleModalProps {
   open: boolean;
@@ -39,7 +42,9 @@ export function QuickSaleModal({
   technicians = [],
   onSave,
 }: QuickSaleModalProps) {
+  const { showToast } = useToast();
   const [type, setType] = useState<'single_service' | 'product'>('single_service');
+  const [formError, setFormError] = useState('');
   const [itemName, setItemName] = useState('');
   const [amount, setAmount] = useState(300000);
   const [method, setMethod] = useState<'cash' | 'transfer'>('transfer');
@@ -63,6 +68,7 @@ export function QuickSaleModal({
     setCustomerName('');
     setTechnicianName(activeTechs[0]?.name || '');
     setNote('');
+    setFormError('');
   }, [open]);
 
   const handlePickCustomer = (id: string) => {
@@ -90,9 +96,30 @@ export function QuickSaleModal({
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!itemName.trim() || amount <= 0) return;
+  const handleSubmit = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    setFormError('');
+    if (!itemName.trim()) {
+      const msg =
+        type === 'single_service'
+          ? 'Vui lòng nhập tên dịch vụ lẻ.'
+          : 'Vui lòng nhập hoặc chọn tên sản phẩm.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!amount || amount <= 0) {
+      const msg = 'Vui lòng nhập số tiền lớn hơn 0.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!paidAt) {
+      const msg = 'Vui lòng chọn ngày thu tiền.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
     setSaving(true);
     try {
       await onSave({
@@ -107,6 +134,10 @@ export function QuickSaleModal({
         note: note.trim() || undefined,
       });
       onClose();
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      setFormError(msg);
+      showToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -118,26 +149,29 @@ export function QuickSaleModal({
       onClose={onClose}
       title="Thu nhanh (Dịch vụ lẻ / Mỹ phẩm)"
       footer={
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            form="quick-sale-form"
-            disabled={saving || amount <= 0}
-            className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-          >
-            {saving ? 'Đang lưu...' : 'Ghi nhận thu tiền'}
-          </button>
+        <div className="space-y-2">
+          <FormErrorBanner message={formError} />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSubmit()}
+              disabled={saving}
+              className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+            >
+              {saving ? 'Đang lưu...' : 'Ghi nhận thu tiền'}
+            </button>
+          </div>
         </div>
       }
     >
-      <form id="quick-sale-form" onSubmit={handleSubmit} className="space-y-3.5">
+      <form id="quick-sale-form" noValidate onSubmit={handleSubmit} className="space-y-3.5">
         <div className="grid grid-cols-2 gap-2">
           {[
             { key: 'single_service', label: 'Dịch vụ làm lẻ' },

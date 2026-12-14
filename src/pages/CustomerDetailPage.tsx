@@ -48,6 +48,7 @@ import {
   todayISO,
 } from '../utils/format';
 import { compressImageFile } from '../utils/image';
+import { getFriendlyErrorMessage } from '../utils/errors';
 import { openZaloWithReminder } from '../services/zaloService';
 
 type DetailTab = 'profile' | 'packages' | 'payments';
@@ -175,17 +176,25 @@ export function CustomerDetailPage() {
     ) {
       return;
     }
-    await deleteCustomer(customer.id);
-    showToast('Đã xóa hồ sơ khách hàng', 'info');
-    navigate('/customers');
+    try {
+      await deleteCustomer(customer.id);
+      showToast('Đã xóa hồ sơ khách hàng', 'info');
+      navigate('/customers');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   const handleTogglePausePackage = async (pkg: CustomerPackage) => {
     const nextStatus = pkg.status === 'paused' ? 'active' : 'paused';
-    await savePackage({ ...pkg, status: nextStatus });
-    showToast(
-      nextStatus === 'paused' ? 'Đã bảo lưu (tạm dừng) gói' : 'Đã kích hoạt lại gói'
-    );
+    try {
+      await savePackage({ ...pkg, status: nextStatus });
+      showToast(
+        nextStatus === 'paused' ? 'Đã bảo lưu (tạm dừng) gói' : 'Đã kích hoạt lại gói'
+      );
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   const handleDeletePackage = async (pkg: CustomerPackage) => {
@@ -196,16 +205,24 @@ export function CustomerDetailPage() {
     ) {
       return;
     }
-    await deletePackage(pkg.id);
-    showToast('Đã xóa gói dịch vụ', 'info');
+    try {
+      await deletePackage(pkg.id);
+      showToast('Đã xóa gói dịch vụ', 'info');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   const handleUndoLog = async (log: SessionLog) => {
     if (!window.confirm(`Hoàn tác buổi #${log.sessionNumber} (${formatDateVN(log.date)})?`)) {
       return;
     }
-    await undoSessionLog(log);
-    showToast('Đã hoàn tác buổi check-in', 'info');
+    try {
+      await undoSessionLog(log);
+      showToast('Đã hoàn tác buổi check-in', 'info');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   const handleDeletePayment = async (pay: PaymentRecord) => {
@@ -216,8 +233,12 @@ export function CustomerDetailPage() {
     ) {
       return;
     }
-    await deletePayment(pay);
-    showToast('Đã xóa khoản thu & cập nhật lại công nợ', 'info');
+    try {
+      await deletePayment(pay);
+      showToast('Đã xóa khoản thu & cập nhật lại công nợ', 'info');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   const handleQuickPhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {

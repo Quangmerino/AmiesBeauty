@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Modal } from '../ui/Modal';
 import { CurrencyHelper } from '../ui/CurrencyHelper';
+import { FormErrorBanner } from '../ui/FormErrorBanner';
+import { useToast } from '../ui/Toast';
 import type { ExpenseCategory, ExpenseRecord } from '../../types/models';
 import { EXPENSE_CATEGORY_LABELS, generateId, todayISO } from '../../utils/format';
+import { getFriendlyErrorMessage } from '../../utils/errors';
 
 interface ExpenseModalProps {
   open: boolean;
@@ -11,7 +14,9 @@ interface ExpenseModalProps {
 }
 
 export function ExpenseModal({ open, onClose, onSave }: ExpenseModalProps) {
+  const { showToast } = useToast();
   const [title, setTitle] = useState('');
+  const [formError, setFormError] = useState('');
   const [category, setCategory] = useState<ExpenseCategory>('supplies');
   const [amount, setAmount] = useState(500000);
   const [date, setDate] = useState(todayISO());
@@ -25,11 +30,30 @@ export function ExpenseModal({ open, onClose, onSave }: ExpenseModalProps) {
     setAmount(500000);
     setDate(todayISO());
     setNote('');
+    setFormError('');
   }, [open]);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || amount <= 0) return;
+  const handleSubmit = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    setFormError('');
+    if (!title.trim()) {
+      const msg = 'Vui lòng nhập tên khoản chi phí.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!amount || amount <= 0) {
+      const msg = 'Vui lòng nhập số tiền chi lớn hơn 0.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!date) {
+      const msg = 'Vui lòng chọn ngày chi.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
     setSaving(true);
     try {
       await onSave({
@@ -42,6 +66,10 @@ export function ExpenseModal({ open, onClose, onSave }: ExpenseModalProps) {
         createdAt: new Date().toISOString(),
       });
       onClose();
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      setFormError(msg);
+      showToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -53,26 +81,29 @@ export function ExpenseModal({ open, onClose, onSave }: ExpenseModalProps) {
       onClose={onClose}
       title="Ghi nhận chi phí Spa"
       footer={
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            form="expense-form"
-            disabled={saving || amount <= 0}
-            className="flex-1 py-2.5 rounded-xl bg-spa-rose text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-          >
-            {saving ? 'Đang lưu...' : 'Lưu chi phí'}
-          </button>
+        <div className="space-y-2">
+          <FormErrorBanner message={formError} />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSubmit()}
+              disabled={saving}
+              className="flex-1 py-2.5 rounded-xl bg-spa-rose text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+            >
+              {saving ? 'Đang lưu...' : 'Lưu chi phí'}
+            </button>
+          </div>
         </div>
       }
     >
-      <form id="expense-form" onSubmit={handleSubmit} className="space-y-3.5">
+      <form id="expense-form" noValidate onSubmit={handleSubmit} className="space-y-3.5">
         <div>
           <label className="block text-xs font-semibold text-spa-plum mb-1">
             Khoản chi <span className="text-red-500">*</span>

@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Modal } from '../ui/Modal';
 import { CurrencyHelper } from '../ui/CurrencyHelper';
+import { FormErrorBanner } from '../ui/FormErrorBanner';
+import { useToast } from '../ui/Toast';
 import type {
   CustomerPackage,
   ServiceCategory,
@@ -13,6 +15,7 @@ import {
   generateId,
   todayISO,
 } from '../../utils/format';
+import { getFriendlyErrorMessage } from '../../utils/errors';
 
 interface PackageFormModalProps {
   open: boolean;
@@ -37,7 +40,9 @@ export function PackageFormModal({
   initial,
   onSave,
 }: PackageFormModalProps) {
+  const { showToast } = useToast();
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [formError, setFormError] = useState('');
   const [serviceName, setServiceName] = useState('');
   const [category, setCategory] = useState<ServiceCategory>('hair_removal');
   const [cycleDays, setCycleDays] = useState(25);
@@ -58,6 +63,7 @@ export function PackageFormModal({
 
   useEffect(() => {
     if (!open) return;
+    setFormError('');
     if (initial) {
       setSelectedTemplateId('');
       setServiceName(initial.serviceName);
@@ -110,9 +116,39 @@ export function PackageFormModal({
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!serviceName.trim()) return;
+  const handleSubmit = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    setFormError('');
+    if (!serviceName.trim()) {
+      const msg = 'Vui lòng nhập tên gói dịch vụ.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!purchasedAt) {
+      const msg = 'Vui lòng chọn ngày mua gói.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (totalSessions < 1 || cycleDays < 1) {
+      const msg = 'Tổng số buổi và chu kỳ nhắc phải từ 1 trở lên.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (totalPrice < 0 || Number.isNaN(totalPrice)) {
+      const msg = 'Tổng giá gói không hợp lệ.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!isEditing && (paidAmount < 0 || paidAmount > totalPrice)) {
+      const msg = 'Số tiền thanh toán trước phải nằm trong khoảng từ 0 đến tổng giá gói.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
     setSaving(true);
     try {
       const safeSessions = Math.max(1, totalSessions);
@@ -185,6 +221,10 @@ export function PackageFormModal({
           : undefined
       );
       onClose();
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      setFormError(msg);
+      showToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -196,26 +236,29 @@ export function PackageFormModal({
       onClose={onClose}
       title={isEditing ? 'Chỉnh sửa gói dịch vụ' : 'Thêm gói dịch vụ mới'}
       footer={
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            form="package-form"
-            disabled={saving}
-            className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-          >
-            {saving ? 'Đang lưu...' : isEditing ? 'Lưu thay đổi' : 'Tạo gói dịch vụ'}
-          </button>
+        <div className="space-y-2">
+          <FormErrorBanner message={formError} />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSubmit()}
+              disabled={saving}
+              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+            >
+              {saving ? 'Đang lưu...' : isEditing ? 'Lưu thay đổi' : 'Tạo gói dịch vụ'}
+            </button>
+          </div>
         </div>
       }
     >
-      <form id="package-form" onSubmit={handleSubmit} className="space-y-3.5">
+      <form id="package-form" noValidate onSubmit={handleSubmit} className="space-y-3.5">
         {!isEditing && services.length > 0 && (
           <div>
             <label className="block text-xs font-semibold text-spa-plum mb-1">

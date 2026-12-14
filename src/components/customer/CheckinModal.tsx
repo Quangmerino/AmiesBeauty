@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Camera, Trash2 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { FormErrorBanner } from '../ui/FormErrorBanner';
+import { useToast } from '../ui/Toast';
 import type { CustomerPackage, Technician } from '../../types/models';
 import { PHOTO_TAG_LABELS, addDaysISO, todayISO } from '../../utils/format';
+import { getFriendlyErrorMessage } from '../../utils/errors';
 import { compressImageFile } from '../../utils/image';
 
 interface SessionPhotoDraft {
@@ -32,7 +35,9 @@ export function CheckinModal({
   technicians = [],
   onConfirm,
 }: CheckinModalProps) {
+  const { showToast } = useToast();
   const [date, setDate] = useState(todayISO());
+  const [formError, setFormError] = useState('');
   const [technicianName, setTechnicianName] = useState('');
   const [skinStatusNote, setSkinStatusNote] = useState('');
   const [nextSuggestedDate, setNextSuggestedDate] = useState('');
@@ -48,6 +53,7 @@ export function CheckinModal({
     if (!open || !pkg) return;
     const today = todayISO();
     setDate(today);
+    setFormError('');
     setTechnicianName(activeTechs[0]?.name || '');
     setSkinStatusNote('');
     setPhotos([]);
@@ -83,8 +89,15 @@ export function CheckinModal({
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    setFormError('');
+    if (!date) {
+      const msg = 'Vui lòng chọn ngày thực hiện buổi liệu trình.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
     setSaving(true);
     try {
       await onConfirm({
@@ -96,6 +109,10 @@ export function CheckinModal({
         photos: photos.length > 0 ? photos : undefined,
       });
       onClose();
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      setFormError(msg);
+      showToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -106,8 +123,30 @@ export function CheckinModal({
       open={open}
       onClose={onClose}
       title={`Check-in buổi ${pkg.usedSessions + 1}/${pkg.totalSessions}`}
+      footer={
+        <div className="space-y-2">
+          <FormErrorBanner message={formError} />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSubmit()}
+              disabled={saving}
+              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+            >
+              {saving ? 'Đang lưu...' : 'Xác nhận trừ 1 buổi'}
+            </button>
+          </div>
+        </div>
+      }
     >
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+      <form noValidate onSubmit={handleSubmit} className="space-y-3.5">
         <div className="p-3 rounded-xl bg-spa-rose-soft/70 border border-spa-border">
           <p className="text-xs text-spa-muted">Gói dịch vụ</p>
           <p className="text-sm font-semibold text-spa-plum">{pkg.serviceName}</p>
@@ -243,23 +282,6 @@ export function CheckinModal({
             />
           </div>
         )}
-
-        <div className="flex gap-2 pt-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-          >
-            {saving ? 'Đang lưu...' : 'Xác nhận trừ 1 buổi'}
-          </button>
-        </div>
       </form>
     </Modal>
   );

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { AlertTriangle, Camera, Trash2 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { FormErrorBanner } from '../ui/FormErrorBanner';
+import { useToast } from '../ui/Toast';
 import type { Customer, CustomerPhoto, CustomerSource } from '../../types/models';
 import {
   CUSTOMER_SOURCE_LABELS,
@@ -9,6 +11,7 @@ import {
   normalizePhone,
   todayISO,
 } from '../../utils/format';
+import { getFriendlyErrorMessage } from '../../utils/errors';
 import { compressImageFile } from '../../utils/image';
 
 interface CustomerFormModalProps {
@@ -28,7 +31,9 @@ export function CustomerFormModal({
   existingCustomers = [],
   onSave,
 }: CustomerFormModalProps) {
+  const { showToast } = useToast();
   const [fullName, setFullName] = useState('');
+  const [formError, setFormError] = useState('');
   const [phone, setPhone] = useState('');
   const [birthday, setBirthday] = useState('');
   const [source, setSource] = useState<CustomerSource | ''>('');
@@ -58,6 +63,7 @@ export function CustomerFormModal({
     setDeviceSettings(initial?.deviceSettings || '');
     setSkinPhotos(initialPhotos ?? initial?.skinPhotos ?? []);
     setCustomTag('');
+    setFormError('');
   }, [open, initial, initialPhotos]);
 
   const duplicateCustomer = useMemo(() => {
@@ -105,9 +111,22 @@ export function CustomerFormModal({
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!fullName.trim() || !phone.trim()) return;
+  const handleSubmit = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    setFormError('');
+    if (fullName.trim().length < 2) {
+      const msg = 'Vui lòng nhập họ và tên khách hàng (ít nhất 2 ký tự).';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    const cleanPhone = normalizePhone(phone);
+    if (cleanPhone.length < 9) {
+      const msg = 'Vui lòng nhập số điện thoại hợp lệ (ít nhất 9 chữ số).';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
     if (
       duplicateCustomer &&
       !window.confirm(
@@ -136,6 +155,10 @@ export function CustomerFormModal({
         updatedAt: now,
       });
       onClose();
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      setFormError(msg);
+      showToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -147,26 +170,29 @@ export function CustomerFormModal({
       onClose={onClose}
       title={initial ? 'Cập nhật hồ sơ khách hàng' : 'Thêm khách hàng mới'}
       footer={
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            form="customer-form"
-            disabled={saving}
-            className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-          >
-            {saving ? 'Đang lưu...' : 'Lưu hồ sơ'}
-          </button>
+        <div className="space-y-2">
+          <FormErrorBanner message={formError} />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSubmit()}
+              disabled={saving}
+              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+            >
+              {saving ? 'Đang lưu...' : 'Lưu hồ sơ'}
+            </button>
+          </div>
         </div>
       }
     >
-      <form id="customer-form" onSubmit={handleSubmit} className="space-y-4">
+      <form id="customer-form" noValidate onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-spa-plum mb-1">

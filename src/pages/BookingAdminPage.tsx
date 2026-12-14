@@ -18,6 +18,7 @@ import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
+import { FormErrorBanner } from '../components/ui/FormErrorBanner';
 import { EmptyState } from '../components/ui/EmptyState';
 import { CheckinModal } from '../components/customer/CheckinModal';
 import { useApp } from '../store/AppContext';
@@ -38,6 +39,7 @@ import {
   subtractMinutesFromTime,
   todayISO,
 } from '../utils/format';
+import { getFriendlyErrorMessage } from '../utils/errors';
 import type { CustomerPackage, SpaAppointment } from '../types/models';
 
 export function BookingAdminPage() {
@@ -70,6 +72,7 @@ export function BookingAdminPage() {
   const [duration, setDuration] = useState(60);
   const [customTitle, setCustomTitle] = useState('');
   const [note, setNote] = useState('');
+  const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [checkinPkg, setCheckinPkg] = useState<CustomerPackage | null>(null);
@@ -183,6 +186,7 @@ export function BookingAdminPage() {
     setDuration(60);
     setCustomTitle('');
     setNote('');
+    setFormError('');
     setShowForm(true);
   };
 
@@ -200,6 +204,7 @@ export function BookingAdminPage() {
     setDuration(a.durationMinutes || 60);
     setCustomTitle(a.title);
     setNote(a.note || '');
+    setFormError('');
     setShowForm(true);
   };
 
@@ -236,10 +241,40 @@ export function BookingAdminPage() {
     fallbackTitle: customTitle,
   });
 
-  const handleSave = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSave = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    setFormError('');
+
+    if (!customerName.trim() && !serviceName.trim() && !customTitle.trim()) {
+      const msg = 'Vui lòng nhập ít nhất Tên khách hàng, Dịch vụ hoặc Tiêu đề lịch hẹn.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    const cleanPhone = normalizePhone(customerPhone);
+    if (customerPhone.trim() && cleanPhone.length < 9) {
+      const msg = 'Số điện thoại chưa hợp lệ (cần ít nhất 9 chữ số).';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    if (!date) {
+      const msg = 'Vui lòng chọn ngày hẹn.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    if (!time) {
+      const msg = 'Vui lòng chọn giờ khách đến.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
     const finalTitle = customTitle.trim() || autoTitlePreview;
-    if (!finalTitle) return;
     setSaving(true);
     try {
       const now = new Date().toISOString();
@@ -261,11 +296,15 @@ export function BookingAdminPage() {
         updatedAt: now,
       };
       await saveAppointment(appt);
-      showToast(editing ? 'Đã cập nhật lịch hẹn' : 'Đã tạo lịch hẹn mới');
+      showToast(editing ? 'Đã cập nhật lịch hẹn thành công' : 'Đã tạo lịch hẹn thành công');
       setShowForm(false);
       if (!editing) {
         setJustSavedAppt(appt);
       }
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      setFormError(msg);
+      showToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -312,28 +351,32 @@ export function BookingAdminPage() {
   };
 
   const handleComplete = async (a: SpaAppointment) => {
-    await saveAppointment({
-      ...a,
-      status: 'completed',
-      updatedAt: new Date().toISOString(),
-    });
-    showToast('Đã đánh dấu hoàn thành lịch hẹn');
+    try {
+      await saveAppointment({
+        ...a,
+        status: 'completed',
+        updatedAt: new Date().toISOString(),
+      });
+      showToast('Đã đánh dấu hoàn thành lịch hẹn');
 
-    const matchedPkg = packages.find(
-      (p) =>
-        p.status === 'active' &&
-        p.totalSessions - p.usedSessions > 0 &&
-        (p.id === a.packageId ||
-          (a.customerId && p.customerId === a.customerId) ||
-          (a.customerPhone &&
-            customers.some(
-              (c) =>
-                c.id === p.customerId &&
-                normalizePhone(c.phone) === normalizePhone(a.customerPhone!)
-            )))
-    );
-    if (matchedPkg) {
-      setCheckinPkg(matchedPkg);
+      const matchedPkg = packages.find(
+        (p) =>
+          p.status === 'active' &&
+          p.totalSessions - p.usedSessions > 0 &&
+          (p.id === a.packageId ||
+            (a.customerId && p.customerId === a.customerId) ||
+            (a.customerPhone &&
+              customers.some(
+                (c) =>
+                  c.id === p.customerId &&
+                  normalizePhone(c.phone) === normalizePhone(a.customerPhone!)
+              )))
+      );
+      if (matchedPkg) {
+        setCheckinPkg(matchedPkg);
+      }
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
     }
   };
 
@@ -341,8 +384,12 @@ export function BookingAdminPage() {
     if (!window.confirm(`Xóa lịch hẹn "${a.title}" ngày ${formatDateVN(a.date)}?`)) {
       return;
     }
-    await deleteAppointment(a.id);
-    showToast('Đã xóa lịch hẹn', 'info');
+    try {
+      await deleteAppointment(a.id);
+      showToast('Đã xóa lịch hẹn', 'info');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   const handleZalo = async (a: SpaAppointment) => {
@@ -581,26 +628,29 @@ export function BookingAdminPage() {
         onClose={() => setShowForm(false)}
         title={editing ? 'Chỉnh sửa lịch hẹn' : 'Tạo lịch hẹn mới'}
         footer={
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              form="appointment-form"
-              disabled={saving}
-              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-            >
-              {saving ? 'Đang lưu...' : editing ? 'Lưu thay đổi' : 'Lưu lịch hẹn'}
-            </button>
+          <div className="space-y-2">
+            <FormErrorBanner message={formError} />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSave()}
+                disabled={saving}
+                className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+              >
+                {saving ? 'Đang lưu...' : editing ? 'Lưu thay đổi' : 'Lưu lịch hẹn'}
+              </button>
+            </div>
           </div>
         }
       >
-        <form id="appointment-form" onSubmit={handleSave} className="space-y-3">
+        <form id="appointment-form" noValidate onSubmit={handleSave} className="space-y-3">
           {customers.length > 0 && (
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-spa-plum">

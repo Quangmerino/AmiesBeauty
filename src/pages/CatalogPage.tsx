@@ -16,11 +16,13 @@ import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
+import { FormErrorBanner } from '../components/ui/FormErrorBanner';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
 import type { ServiceCategory, ServiceTemplate, SpaProduct } from '../types/models';
 import { CATEGORY_LABELS, formatVND, generateId } from '../utils/format';
+import { getFriendlyErrorMessage } from '../utils/errors';
 import { compressImageFile } from '../utils/image';
 
 type CatalogTab = 'services' | 'products';
@@ -78,6 +80,8 @@ export function CatalogPage() {
   const prodFileRef = useRef<HTMLInputElement>(null);
 
   const [saving, setSaving] = useState(false);
+  const [srvError, setSrvError] = useState('');
+  const [prodError, setProdError] = useState('');
 
   const publishedServicesCount = useMemo(
     () => services.filter((s) => s.isPublished).length,
@@ -101,6 +105,7 @@ export function CatalogPage() {
     setSrvPriority(0);
     setSrvPublished(true);
     setSrvOffersText('');
+    setSrvError('');
     setShowServiceModal(true);
   };
 
@@ -121,12 +126,32 @@ export function CatalogPage() {
         .map((o) => `${o.label || `${o.sessions} buổi`}, ${o.sessions}, ${o.price}`)
         .join('\n')
     );
+    setSrvError('');
     setShowServiceModal(true);
   };
 
-  const handleSaveService = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!srvName.trim()) return;
+  const handleSaveService = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    setSrvError('');
+    if (!srvName.trim()) {
+      const msg = 'Vui lòng nhập tên dịch vụ.';
+      setSrvError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (srvPrice < 0 || Number.isNaN(srvPrice)) {
+      const msg = 'Giá dịch vụ không hợp lệ.';
+      setSrvError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (srvSessions < 1 || srvCycle < 1) {
+      const msg = 'Số buổi và chu kỳ phải lớn hơn hoặc bằng 1.';
+      setSrvError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
     setSaving(true);
     try {
       const parsedOffers = srvOffersText
@@ -154,8 +179,12 @@ export function CatalogPage() {
         isPublished: srvPublished,
         publicOffers: parsedOffers.length > 0 ? parsedOffers : undefined,
       });
-      showToast(editingSrv ? 'Đã cập nhật dịch vụ' : 'Đã thêm dịch vụ mới');
+      showToast(editingSrv ? 'Đã cập nhật dịch vụ thành công' : 'Đã thêm dịch vụ mới thành công');
       setShowServiceModal(false);
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      setSrvError(msg);
+      showToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -171,6 +200,7 @@ export function CatalogPage() {
     setProdImage('');
     setProdPriority(0);
     setProdPublished(true);
+    setProdError('');
     setShowProductModal(true);
   };
 
@@ -184,12 +214,26 @@ export function CatalogPage() {
     setProdImage(p.imageUrl || '');
     setProdPriority(p.displayPriority || 0);
     setProdPublished(p.isPublished);
+    setProdError('');
     setShowProductModal(true);
   };
 
-  const handleSaveProduct = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!prodName.trim()) return;
+  const handleSaveProduct = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    setProdError('');
+    if (!prodName.trim()) {
+      const msg = 'Vui lòng nhập tên sản phẩm.';
+      setProdError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (prodPrice < 0 || Number.isNaN(prodPrice)) {
+      const msg = 'Giá sản phẩm không hợp lệ.';
+      setProdError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
     setSaving(true);
     try {
       await saveProduct({
@@ -204,8 +248,12 @@ export function CatalogPage() {
         isPublished: prodPublished,
         updatedAt: new Date().toISOString(),
       });
-      showToast(editingProd ? 'Đã cập nhật sản phẩm' : 'Đã thêm sản phẩm mới');
+      showToast(editingProd ? 'Đã cập nhật sản phẩm thành công' : 'Đã thêm sản phẩm mới thành công');
       setShowProductModal(false);
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      setProdError(msg);
+      showToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -229,23 +277,31 @@ export function CatalogPage() {
   };
 
   const toggleServicePublish = async (s: ServiceTemplate) => {
-    await saveService({ ...s, isPublished: !s.isPublished });
-    showToast(
-      !s.isPublished ? 'Đã bật hiển thị lên website' : 'Đã ẩn khỏi website',
-      'info'
-    );
+    try {
+      await saveService({ ...s, isPublished: !s.isPublished });
+      showToast(
+        !s.isPublished ? 'Đã bật hiển thị lên website' : 'Đã ẩn khỏi website',
+        'info'
+      );
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   const toggleProductPublish = async (p: SpaProduct) => {
-    await saveProduct({
-      ...p,
-      isPublished: !p.isPublished,
-      updatedAt: new Date().toISOString(),
-    });
-    showToast(
-      !p.isPublished ? 'Đã bật hiển thị lên website' : 'Đã ẩn khỏi website',
-      'info'
-    );
+    try {
+      await saveProduct({
+        ...p,
+        isPublished: !p.isPublished,
+        updatedAt: new Date().toISOString(),
+      });
+      showToast(
+        !p.isPublished ? 'Đã bật hiển thị lên website' : 'Đã ẩn khỏi website',
+        'info'
+      );
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   return (
@@ -532,8 +588,30 @@ export function CatalogPage() {
         open={showServiceModal}
         onClose={() => setShowServiceModal(false)}
         title={editingSrv ? 'Chỉnh sửa dịch vụ' : 'Thêm dịch vụ mới'}
+        footer={
+          <div className="space-y-2">
+            <FormErrorBanner message={srvError} />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowServiceModal(false)}
+                className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSaveService()}
+                disabled={saving}
+                className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+              >
+                {saving ? 'Đang lưu...' : 'Lưu dịch vụ'}
+              </button>
+            </div>
+          </div>
+        }
       >
-        <form onSubmit={handleSaveService} className="space-y-3">
+        <form noValidate onSubmit={handleSaveService} className="space-y-3">
           <div>
             <label className="block text-xs font-semibold text-spa-plum mb-1">
               Tên dịch vụ <span className="text-red-500">*</span>
@@ -703,23 +781,6 @@ export function CatalogPage() {
               <span>Hiển thị lên Website</span>
             </label>
           </div>
-
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowServiceModal(false)}
-              className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-            >
-              {saving ? 'Đang lưu...' : 'Lưu dịch vụ'}
-            </button>
-          </div>
         </form>
       </Modal>
 
@@ -728,8 +789,30 @@ export function CatalogPage() {
         open={showProductModal}
         onClose={() => setShowProductModal(false)}
         title={editingProd ? 'Chỉnh sửa sản phẩm' : 'Thêm sản phẩm mới'}
+        footer={
+          <div className="space-y-2">
+            <FormErrorBanner message={prodError} />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowProductModal(false)}
+                className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSaveProduct()}
+                disabled={saving}
+                className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+              >
+                {saving ? 'Đang lưu...' : 'Lưu sản phẩm'}
+              </button>
+            </div>
+          </div>
+        }
       >
-        <form onSubmit={handleSaveProduct} className="space-y-3">
+        <form noValidate onSubmit={handleSaveProduct} className="space-y-3">
           <div>
             <label className="block text-xs font-semibold text-spa-plum mb-1">
               Tên sản phẩm <span className="text-red-500">*</span>
@@ -859,23 +942,6 @@ export function CatalogPage() {
             />
             <span>Hiển thị sản phẩm này lên Website</span>
           </label>
-
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowProductModal(false)}
-              className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-            >
-              {saving ? 'Đang lưu...' : 'Lưu sản phẩm'}
-            </button>
-          </div>
         </form>
       </Modal>
     </MobileShell>

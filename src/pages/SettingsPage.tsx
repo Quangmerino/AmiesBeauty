@@ -20,6 +20,7 @@ import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
 import type { ExportDataPayload, Technician } from '../types/models';
 import { formatVND, generateId } from '../utils/format';
+import { getFriendlyErrorMessage } from '../utils/errors';
 
 export function SettingsPage() {
   const {
@@ -57,45 +58,69 @@ export function SettingsPage() {
 
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
-    await saveSettings({
-      ...settings,
-      spaName: spaName.trim() || 'Amies Spa & Beauty',
-      spaPhone: spaPhone.trim(),
-      spaZaloPhone: spaZaloPhone.trim() || spaPhone.trim(),
-      spaAddress: spaAddress.trim() || undefined,
-    });
-    showToast('Đã lưu thông tin Spa');
+    if (!spaName.trim()) {
+      showToast('Vui lòng nhập tên Spa.', 'error');
+      return;
+    }
+    try {
+      await saveSettings({
+        ...settings,
+        spaName: spaName.trim(),
+        spaPhone: spaPhone.trim(),
+        spaZaloPhone: spaZaloPhone.trim() || spaPhone.trim(),
+        spaAddress: spaAddress.trim() || undefined,
+      });
+      showToast('Đã lưu thông tin Spa thành công');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   const handleAddTechnician = async (e: FormEvent) => {
     e.preventDefault();
-    if (!techName.trim()) return;
-    const nextTech: Technician = {
-      id: generateId('tech'),
-      name: techName.trim(),
-      role: techRole.trim() || undefined,
-      commissionPerSession: Math.max(0, techCommission),
-      active: true,
-    };
-    await saveSettings({
-      ...settings,
-      technicians: [...technicians, nextTech],
-    });
-    setTechName('');
-    showToast(`Đã thêm KTV ${nextTech.name}`);
+    if (!techName.trim()) {
+      showToast('Vui lòng nhập tên Kỹ thuật viên.', 'error');
+      return;
+    }
+    try {
+      const nextTech: Technician = {
+        id: generateId('tech'),
+        name: techName.trim(),
+        role: techRole.trim() || undefined,
+        commissionPerSession: Math.max(0, techCommission),
+        active: true,
+      };
+      await saveSettings({
+        ...settings,
+        technicians: [...technicians, nextTech],
+      });
+      setTechName('');
+      showToast(`Đã thêm KTV ${nextTech.name}`);
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   const handleToggleTechnician = async (id: string) => {
-    const next = technicians.map((t) =>
-      t.id === id ? { ...t, active: !t.active } : t
-    );
-    await saveSettings({ ...settings, technicians: next });
+    try {
+      const next = technicians.map((t) =>
+        t.id === id ? { ...t, active: !t.active } : t
+      );
+      await saveSettings({ ...settings, technicians: next });
+      showToast('Đã cập nhật trạng thái KTV');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   const handleDeleteTechnician = async (id: string) => {
-    const next = technicians.filter((t) => t.id !== id);
-    await saveSettings({ ...settings, technicians: next });
-    showToast('Đã xóa KTV', 'info');
+    try {
+      const next = technicians.filter((t) => t.id !== id);
+      await saveSettings({ ...settings, technicians: next });
+      showToast('Đã xóa KTV', 'info');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   const handleExport = async () => {
