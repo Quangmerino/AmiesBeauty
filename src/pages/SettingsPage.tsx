@@ -316,41 +316,44 @@ export function SettingsPage() {
 
         <form
           onSubmit={handleAddTechnician}
-          className="p-3 rounded-xl bg-spa-rose-soft/50 border border-spa-border space-y-2"
+          className="p-3 rounded-xl bg-spa-rose-soft/50 border border-spa-border space-y-2.5 overflow-hidden"
         >
           <p className="text-xs font-bold text-spa-plum">Thêm Kỹ thuật viên mới</p>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <input
               value={techName}
               onChange={(e) => setTechName(e.target.value)}
               placeholder="Tên KTV (VD: KTV Lan)"
-              className="px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
+              className="w-full min-w-0 px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
             />
             <input
               value={techRole}
               onChange={(e) => setTechRole(e.target.value)}
               placeholder="Chuyên môn..."
-              className="px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
+              className="w-full min-w-0 px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
             />
           </div>
-          <div className="flex items-center gap-2">
+          <div>
+            <label className="block text-[11px] font-medium text-spa-muted mb-1">
+              Tiền tour / buổi (VNĐ)
+            </label>
             <input
               type="number"
               min={0}
               step={10000}
               value={techCommission}
               onChange={(e) => setTechCommission(Number(e.target.value))}
-              placeholder="Tiền tour / buổi (VNĐ)"
-              className="flex-1 px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
+              placeholder="VD: 50000"
+              className="w-full min-w-0 px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
             />
-            <button
-              type="submit"
-              className="px-3.5 py-2 rounded-xl bg-spa-rose text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Thêm KTV</span>
-            </button>
           </div>
+          <button
+            type="submit"
+            className="w-full py-2.5 rounded-xl bg-spa-rose text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-soft"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Thêm Kỹ thuật viên</span>
+          </button>
         </form>
       </Card>
 

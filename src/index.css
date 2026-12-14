@@ -14,7 +14,14 @@
     overscroll-behavior-y: contain;
   }
 
-  /* Chống Safari iOS tự động phóng to màn hình khi chạm vào ô nhập liệu */
+  /* Chống tràn layout trong flex/grid và chống Safari iOS tự phóng to khi chạm vào ô nhập */
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   @media (max-width: 640px) {
     input:not([type='checkbox']):not([type='radio']),
     select,
