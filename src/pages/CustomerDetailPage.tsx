@@ -19,11 +19,13 @@ import {
   Columns2,
   Share2,
   CalendarPlus,
+  ChevronRight,
 } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
+import { Button, IconButton, Segmented } from '../components/ui/form';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { SessionDots } from '../components/ui/SessionDots';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -42,19 +44,23 @@ import {
   CUSTOMER_SOURCE_LABELS,
   PAYMENT_TYPE_LABELS,
   PHOTO_TAG_LABELS,
+  addDaysISO,
   diffDaysFromToday,
   formatDateVN,
   formatShortVND,
   formatVND,
   generateId,
   getEffectiveCustomerServices,
-  todayISO,
 } from '../utils/format';
 import { compressImageFile } from '../utils/image';
 import { getFriendlyErrorMessage } from '../utils/errors';
 import { openZaloWithDebtReminder, openZaloWithReminder } from '../services/zaloService';
 
 type DetailTab = 'profile' | 'packages' | 'payments';
+type PhotoTag = 'before' | 'after' | 'progress';
+
+const CONTACT_TILE =
+  'min-h-[56px] rounded-xl text-xs font-semibold border flex flex-col items-center justify-center gap-1 px-1 transition active:scale-[0.98]';
 
 export function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -62,6 +68,7 @@ export function CustomerDetailPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const {
+    today,
     settings,
     services,
     customers,
@@ -78,62 +85,77 @@ export function CustomerDetailPage() {
     deletePackage,
     checkinSession,
     undoSessionLog,
+    isLatestLogOfPackage,
     recordPayment,
     deletePayment,
   } = useApp();
 
   const initialTabParam = searchParams.get('tab');
   const [tab, setTab] = useState<DetailTab>(
-    initialTabParam === 'packages' || initialTabParam === 'payments'
-      ? initialTabParam
-      : 'profile'
+    initialTabParam === 'packages' || initialTabParam === 'payments' ? initialTabParam : 'profile'
   );
-  const [settlingPkgId, setSettlingPkgId] = useState<string | null>(null);
   const [showEditCustomer, setShowEditCustomer] = useState(false);
   const [showAddPackage, setShowAddPackage] = useState(false);
   const [editingPkg, setEditingPkg] = useState<CustomerPackage | null>(null);
   const [checkinPkg, setCheckinPkg] = useState<CustomerPackage | null>(null);
   const [paymentPkg, setPaymentPkg] = useState<CustomerPackage | null>(null);
+  const [paymentNote, setPaymentNote] = useState<string | undefined>(undefined);
+  const [showDebtPicker, setShowDebtPicker] = useState(false);
   const [careCardPkg, setCareCardPkg] = useState<CustomerPackage | null>(null);
   const [showCompare, setShowCompare] = useState(false);
   const [previewPhoto, setPreviewPhoto] = useState<CustomerPhoto | null>(null);
   const [photos, setPhotos] = useState<CustomerPhoto[]>([]);
+  const [photosLoading, setPhotosLoading] = useState(true);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [busyPkgId, setBusyPkgId] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const customer = useMemo(() => customers.find((c) => c.id === id), [customers, id]);
 
   const reloadPhotos = async (customerId: string) => {
-    const res = await listCustomerPhotos(customerId);
-    setPhotos(res);
+    try {
+      const res = await listCustomerPhotos(customerId);
+      setPhotos(res);
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    }
   };
 
   useEffect(() => {
     if (!id) return;
     let active = true;
-    loadCustomerHistory(id);
-    listCustomerPhotos(id).then((res) => {
-      if (active) setPhotos(res);
+    setPhotosLoading(true);
+    loadCustomerHistory(id).catch((err) => {
+      if (active) showToast(getFriendlyErrorMessage(err), 'error');
     });
+    listCustomerPhotos(id)
+      .then((res) => {
+        if (active) setPhotos(res);
+      })
+      .catch((err) => {
+        if (active) showToast(getFriendlyErrorMessage(err), 'error');
+      })
+      .finally(() => {
+        if (active) setPhotosLoading(false);
+      });
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, listCustomerPhotos, loadCustomerHistory]);
 
-  const custPackages = useMemo(
-    () => packages.filter((p) => p.customerId === id),
-    [packages, id]
-  );
+  const custPackages = useMemo(() => packages.filter((p) => p.customerId === id), [packages, id]);
 
-  const custLogs = useMemo(
-    () => sessionLogs.filter((l) => l.customerId === id),
-    [sessionLogs, id]
-  );
+  const pkgById = useMemo(() => {
+    const map = new Map<string, CustomerPackage>();
+    for (const p of custPackages) map.set(p.id, p);
+    return map;
+  }, [custPackages]);
 
-  const custPayments = useMemo(
-    () => payments.filter((p) => p.customerId === id),
-    [payments, id]
-  );
+  const custLogs = useMemo(() => sessionLogs.filter((l) => l.customerId === id), [sessionLogs, id]);
+
+  const custPayments = useMemo(() => payments.filter((p) => p.customerId === id), [payments, id]);
 
   const financialSummary = useMemo(() => {
     const total = custPackages.reduce((s, p) => s + p.totalPrice, 0);
@@ -147,24 +169,30 @@ export function CustomerDetailPage() {
         <EmptyState
           icon={<Sparkles className="w-6 h-6" />}
           title="Không tìm thấy khách hàng"
-          action={
-            <button
-              type="button"
-              onClick={() => navigate('/customers')}
-              className="px-4 py-2 rounded-xl bg-spa-rose text-white text-xs font-semibold"
-            >
-              Quay lại danh sách
-            </button>
-          }
+          action={<Button onClick={() => navigate('/customers')}>Quay lại danh sách</Button>}
         />
       </MobileShell>
     );
   }
 
   const customerServices = getEffectiveCustomerServices(customer);
-  const isOnlySkincare =
-    customerServices.length === 1 && customerServices[0] === 'skincare';
+  const isOnlySkincare = customerServices.length === 1 && customerServices[0] === 'skincare';
   const indebtedPackages = custPackages.filter((p) => p.totalPrice - p.paidAmount > 0);
+
+  const openPayment = (pkg: CustomerPackage, note?: string) => {
+    setPaymentNote(note);
+    setPaymentPkg(pkg);
+  };
+
+  const handleCollectDebtNow = () => {
+    if (indebtedPackages.length === 0) return;
+    if (indebtedPackages.length === 1) {
+      openPayment(indebtedPackages[0]);
+      return;
+    }
+    // L7: nhiều gói nợ → cho chọn gói
+    setShowDebtPicker(true);
+  };
 
   const handleZaloDebtReminder = async (targetPkg?: CustomerPackage) => {
     const items = targetPkg
@@ -180,66 +208,43 @@ export function CustomerDetailPage() {
         }));
     const total = items.reduce((s, i) => s + i.debt, 0);
     if (total <= 0) return;
-    const copied = await openZaloWithDebtReminder({
-      spaName: settings.spaName,
-      customerName: customer.fullName,
-      phone: customer.phone,
-      totalDebt: total,
-      items,
-    });
-    if (copied) {
-      showToast('Đã copy tin nhắn đối chiếu công nợ & mở Zalo');
-    }
-  };
-
-  const handleQuickSettlePackage = async (pkg: CustomerPackage) => {
-    const debt = Math.max(0, pkg.totalPrice - pkg.paidAmount);
-    if (debt <= 0) return;
-    if (
-      !window.confirm(
-        `Xác nhận tất toán đủ ${formatVND(debt)} cho gói "${pkg.serviceName}" (Chuyển khoản, ngày hôm nay)?`
-      )
-    ) {
-      return;
-    }
-    setSettlingPkgId(pkg.id);
     try {
-      await recordPayment({
-        pkg,
-        amount: debt,
-        method: 'transfer',
-        paidAt: todayISO(),
-        note: 'Tất toán công nợ',
+      const copied = await openZaloWithDebtReminder({
+        spaName: settings.spaName,
+        customerName: customer.fullName,
+        phone: customer.phone,
+        totalDebt: total,
+        items,
       });
-      showToast('Đã tất toán công nợ thành công');
+      if (copied) showToast('Đã copy tin nhắn đối chiếu công nợ & mở Zalo', 'success');
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
-    } finally {
-      setSettlingPkgId(null);
     }
   };
 
   const handleZalo = async () => {
     const firstActive = custPackages.find((p) => p.status === 'active');
-    const copied = await openZaloWithReminder({
-      spaName: settings.spaName,
-      customerName: customer.fullName,
-      phone: customer.phone,
-      serviceName: firstActive?.serviceName || 'chăm sóc da',
-      remainingSessions: firstActive
-        ? Math.max(0, firstActive.totalSessions - firstActive.usedSessions)
-        : undefined,
-      dueDate: firstActive?.nextDueDate,
-    });
-    if (copied) {
-      showToast('Đã copy tin nhắn nhắc lịch & mở Zalo');
+    try {
+      const copied = await openZaloWithReminder({
+        spaName: settings.spaName,
+        customerName: customer.fullName,
+        phone: customer.phone,
+        serviceName: firstActive?.serviceName || 'chăm sóc da',
+        remainingSessions: firstActive
+          ? Math.max(0, firstActive.totalSessions - firstActive.usedSessions)
+          : undefined,
+        dueDate: firstActive?.nextDueDate,
+      });
+      if (copied) showToast('Đã copy tin nhắn nhắc lịch & mở Zalo', 'success');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
     }
   };
 
   const handleDeleteCustomer = async () => {
     if (
       !window.confirm(
-        `Xóa hồ sơ khách hàng ${customer.fullName}? Toàn bộ gói dịch vụ, lịch sử buổi làm và thanh toán của khách này cũng sẽ bị xóa.`
+        `Xóa hồ sơ khách hàng ${customer.fullName}? Toàn bộ gói dịch vụ, lịch sử buổi làm và ảnh của khách sẽ bị xóa. Các phiếu thu vẫn được giữ lại trong doanh thu.`
       )
     ) {
       return;
@@ -253,22 +258,59 @@ export function CustomerDetailPage() {
     }
   };
 
+  // L6: bảo lưu ghi lại ngày bắt đầu; mở lại thì dời ngày hẹn theo số ngày bảo lưu
   const handleTogglePausePackage = async (pkg: CustomerPackage) => {
-    const nextStatus = pkg.status === 'paused' ? 'active' : 'paused';
+    if (busyPkgId) return;
+    setBusyPkgId(pkg.id);
     try {
-      await savePackage({ ...pkg, status: nextStatus });
-      showToast(
-        nextStatus === 'paused' ? 'Đã bảo lưu (tạm dừng) gói' : 'Đã kích hoạt lại gói'
-      );
+      if (pkg.status === 'paused') {
+        const pausedDays = pkg.pausedAt ? Math.max(0, -diffDaysFromToday(pkg.pausedAt)) : 0;
+        const remaining = Math.max(0, pkg.totalSessions - pkg.usedSessions);
+        let nextDue: string | undefined = pkg.nextDueDate
+          ? addDaysISO(pkg.nextDueDate, pausedDays)
+          : undefined;
+        if (remaining > 0 && (!nextDue || nextDue < today)) nextDue = today;
+        if (remaining === 0) nextDue = undefined;
+        await savePackage({
+          ...pkg,
+          status: remaining > 0 ? 'active' : 'completed',
+          nextDueDate: nextDue,
+          pausedAt: undefined,
+        });
+        showToast(
+          nextDue
+            ? `Đã mở lại gói • hẹn buổi tiếp theo ${formatDateVN(nextDue)}`
+            : 'Đã mở lại gói',
+          'success'
+        );
+      } else {
+        await savePackage({ ...pkg, status: 'paused', pausedAt: today });
+        showToast('Đã bảo lưu (tạm dừng) gói', 'success');
+      }
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setBusyPkgId(null);
     }
+  };
+
+  const handleOpenCheckin = (pkg: CustomerPackage) => {
+    if (
+      pkg.expiresAt &&
+      pkg.expiresAt < today &&
+      !window.confirm(
+        `Gói "${pkg.serviceName}" đã hết hạn từ ${formatDateVN(pkg.expiresAt)}. Bạn vẫn muốn check-in?`
+      )
+    ) {
+      return;
+    }
+    setCheckinPkg(pkg);
   };
 
   const handleDeletePackage = async (pkg: CustomerPackage) => {
     if (
       !window.confirm(
-        `Xóa gói "${pkg.serviceName}"? Lịch sử buổi làm và phiếu thu của gói này cũng sẽ bị xóa.`
+        `Xóa gói "${pkg.serviceName}"? Lịch sử buổi làm của gói sẽ bị xóa. Phiếu thu vẫn được giữ lại trong doanh thu.`
       )
     ) {
       return;
@@ -282,23 +324,25 @@ export function CustomerDetailPage() {
   };
 
   const handleUndoLog = async (log: SessionLog) => {
-    if (!window.confirm(`Hoàn tác buổi #${log.sessionNumber} (${formatDateVN(log.date)})?`)) {
+    const pkgName = pkgById.get(log.packageId)?.serviceName;
+    if (
+      !window.confirm(
+        `Hoàn tác buổi #${log.sessionNumber} (${formatDateVN(log.date)})${pkgName ? ` của gói "${pkgName}"` : ''}? Gói sẽ được cộng lại 1 buổi.`
+      )
+    ) {
       return;
     }
     try {
       await undoSessionLog(log);
       showToast('Đã hoàn tác buổi check-in', 'info');
+      await reloadPhotos(customer.id);
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
     }
   };
 
   const handleDeletePayment = async (pay: PaymentRecord) => {
-    if (
-      !window.confirm(
-        `Xóa khoản thu ${formatVND(pay.amount)} ngày ${formatDateVN(pay.paidAt)}?`
-      )
-    ) {
+    if (!window.confirm(`Xóa khoản thu ${formatVND(pay.amount)} ngày ${formatDateVN(pay.paidAt)}?`)) {
       return;
     }
     try {
@@ -313,45 +357,79 @@ export function CustomerDetailPage() {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
     setUploadingPhoto(true);
+    const added: CustomerPhoto[] = [];
+    let failed = 0;
+    let lastError: unknown = null;
     try {
-      const added: CustomerPhoto[] = [];
       for (const file of files) {
-        const dataUrl = await compressImageFile(file);
-        const photo: CustomerPhoto = {
-          id: generateId('photo'),
-          dataUrl,
-          takenAt: todayISO(),
-          tag: photos.length === 0 ? 'before' : 'progress',
-        };
-        await saveCustomerPhoto(customer.id, photo);
-        added.push(photo);
+        try {
+          const dataUrl = await compressImageFile(file);
+          const photo: CustomerPhoto = {
+            id: generateId('photo'),
+            dataUrl,
+            takenAt: today,
+            tag: photos.length === 0 && added.length === 0 ? 'before' : 'progress',
+          };
+          await saveCustomerPhoto(customer.id, photo);
+          added.push(photo);
+        } catch (err) {
+          failed += 1;
+          lastError = err;
+        }
       }
-      setPhotos((prev) => [...added, ...prev]);
-      showToast(`Đã thêm ${added.length} ảnh tình trạng da`);
-    } catch {
-      showToast('Không thể tải ảnh lên', 'error');
+      if (added.length > 0) {
+        setPhotos((prev) => [...added, ...prev]);
+        showToast(`Đã thêm ${added.length} ảnh`, 'success');
+      }
+      if (failed > 0) {
+        showToast(
+          `Không tải được ${failed} ảnh: ${getFriendlyErrorMessage(lastError)}`,
+          'error'
+        );
+      }
     } finally {
       setUploadingPhoto(false);
       if (photoInputRef.current) photoInputRef.current.value = '';
     }
   };
 
-  const handleUpdatePhotoTag = async (
-    photo: CustomerPhoto,
-    tag: 'before' | 'after' | 'progress'
-  ) => {
-    const updated: CustomerPhoto = { ...photo, tag };
-    await saveCustomerPhoto(customer.id, updated);
-    setPhotos((prev) => prev.map((p) => (p.id === photo.id ? updated : p)));
-    setPreviewPhoto(updated);
-    showToast(`Đã gắn nhãn: ${PHOTO_TAG_LABELS[tag]}`);
+  const handleUpdatePhotoTag = async (photo: CustomerPhoto, tag: PhotoTag) => {
+    if (photo.tag === tag || photoBusy) return;
+    setPhotoBusy(true);
+    try {
+      const updated: CustomerPhoto = { ...photo, tag };
+      await saveCustomerPhoto(customer.id, updated);
+      setPhotos((prev) => prev.map((p) => (p.id === photo.id ? updated : p)));
+      setPreviewPhoto(updated);
+      showToast(`Đã gắn nhãn: ${PHOTO_TAG_LABELS[tag]}`, 'success');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setPhotoBusy(false);
+    }
   };
 
-  const handleDeletePhoto = async (photoId: string) => {
-    await deleteCustomerPhoto(customer.id, photoId);
-    setPhotos((prev) => prev.filter((p) => p.id !== photoId));
-    setPreviewPhoto(null);
-    showToast('Đã xóa ảnh', 'info');
+  const handleDeletePhoto = async (photo: CustomerPhoto) => {
+    if (photoBusy) return;
+    if (!window.confirm(`Xóa ảnh ngày ${formatDateVN(photo.takenAt)}? Thao tác này không thể hoàn tác.`)) {
+      return;
+    }
+    setPhotoBusy(true);
+    try {
+      await deleteCustomerPhoto(customer.id, photo.id);
+      setPhotos((prev) => prev.filter((p) => p.id !== photo.id));
+      setPreviewPhoto(null);
+      showToast('Đã xóa ảnh', 'info');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const openAddPackage = () => {
+    setEditingPkg(null);
+    setShowAddPackage(true);
   };
 
   return (
@@ -359,80 +437,70 @@ export function CustomerDetailPage() {
       title={customer.fullName}
       subtitle={customer.phone}
       rightAction={
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant="outline"
           onClick={() => navigate('/customers')}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-spa-border text-xs font-medium text-spa-plum"
+          leftIcon={<ArrowLeft className="w-4 h-4" />}
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Danh sách</span>
-        </button>
+          Danh sách
+        </Button>
       }
     >
       {/* Quick Contact Bar */}
-      <Card className="grid grid-cols-4 gap-1.5">
+      <Card className="grid grid-cols-4 gap-2">
         <a
           href={`tel:${customer.phone}`}
-          className="py-2 rounded-xl bg-emerald-50 text-emerald-700 text-[11px] font-semibold border border-emerald-200 flex flex-col items-center justify-center gap-0.5"
+          className={`${CONTACT_TILE} bg-emerald-50 text-emerald-700 border-emerald-200`}
         >
-          <Phone className="w-3.5 h-3.5" />
+          <Phone className="w-4 h-4" />
           <span>Gọi</span>
         </a>
         <button
           type="button"
           onClick={handleZalo}
-          className="py-2 rounded-xl bg-sky-50 text-sky-700 text-[11px] font-semibold border border-sky-200 flex flex-col items-center justify-center gap-0.5"
+          className={`${CONTACT_TILE} bg-sky-50 text-sky-700 border-sky-200`}
         >
-          <MessageCircle className="w-3.5 h-3.5" />
+          <MessageCircle className="w-4 h-4" />
           <span>Zalo</span>
         </button>
         <button
           type="button"
           onClick={() => navigate(`/bookings?customerId=${customer.id}&new=1`)}
-          className="py-2 rounded-xl bg-amber-50 text-amber-800 text-[11px] font-semibold border border-amber-200 flex flex-col items-center justify-center gap-0.5"
+          className={`${CONTACT_TILE} bg-amber-50 text-amber-800 border-amber-200`}
         >
-          <CalendarPlus className="w-3.5 h-3.5" />
+          <CalendarPlus className="w-4 h-4" />
           <span>Hẹn lịch</span>
         </button>
         <button
           type="button"
           onClick={() => setShowEditCustomer(true)}
-          className="py-2 rounded-xl bg-spa-rose-soft text-spa-rose-deep text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5"
+          className={`${CONTACT_TILE} bg-spa-rose-soft text-spa-rose-deep border-spa-rose/20`}
         >
-          <Edit3 className="w-3.5 h-3.5" />
+          <Edit3 className="w-4 h-4" />
           <span>Sửa HS</span>
         </button>
       </Card>
 
       {/* Sub-tabs */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 bg-white border border-spa-border rounded-2xl">
-        {[
-          { key: 'profile', label: 'Hồ sơ & DV' },
-          { key: 'packages', label: `Gói (${custPackages.length})` },
+      <Segmented
+        ariaLabel="Mục hồ sơ"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'profile', label: 'Hồ sơ & DV' },
+          { value: 'packages', label: `Gói (${custPackages.length})` },
           {
-            key: 'payments',
+            value: 'payments',
             label:
-              financialSummary.debt > 0
-                ? `Nợ ${formatShortVND(financialSummary.debt)}`
-                : 'Công nợ',
+              financialSummary.debt > 0 ? (
+                <span className="text-red-600">Nợ {formatShortVND(financialSummary.debt)}</span>
+              ) : (
+                'Công nợ'
+              ),
           },
-        ].map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setTab(t.key as DetailTab)}
-            className={`py-2 px-2 rounded-xl text-xs font-semibold transition-colors truncate ${
-              tab === t.key
-                ? 'bg-spa-rose text-white shadow-sm'
-                : t.key === 'payments' && financialSummary.debt > 0
-                  ? 'text-red-600 hover:bg-red-50'
-                  : 'text-spa-muted hover:text-spa-plum'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+        ]}
+      />
 
       {/* TAB 1: PROFILE & SERVICES */}
       {tab === 'profile' && (
@@ -440,11 +508,9 @@ export function CustomerDetailPage() {
           {customer.allergies && (
             <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 flex items-start gap-2.5">
               <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-              <div>
-                <p className="text-xs font-bold text-red-700">
-                  Cảnh báo dị ứng / Chống chỉ định
-                </p>
-                <p className="text-xs text-red-600 mt-0.5">{customer.allergies}</p>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-red-700">Cảnh báo dị ứng / Chống chỉ định</p>
+                <p className="text-sm text-red-600 mt-0.5 break-words">{customer.allergies}</p>
               </div>
             </div>
           )}
@@ -454,16 +520,12 @@ export function CustomerDetailPage() {
               <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
                 Dịch vụ & Tag khách hàng
               </h3>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {customer.source && (
-                  <Badge variant="neutral">
-                    {CUSTOMER_SOURCE_LABELS[customer.source]}
-                  </Badge>
+                  <Badge variant="neutral">{CUSTOMER_SOURCE_LABELS[customer.source]}</Badge>
                 )}
                 {customer.birthday && (
-                  <span className="text-xs text-spa-muted">
-                    SN: {formatDateVN(customer.birthday)}
-                  </span>
+                  <span className="text-xs text-spa-muted">SN: {formatDateVN(customer.birthday)}</span>
                 )}
               </div>
             </div>
@@ -477,10 +539,10 @@ export function CustomerDetailPage() {
             </div>
 
             {customer.skinConditions.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5 pt-1 border-t border-spa-border/60">
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-spa-border/60">
                 {customer.skinConditions.map((tag) => (
-                  <Badge key={tag} variant="default">
-                    {tag}
+                  <Badge key={tag} variant="default" className="max-w-full">
+                    <span className="truncate">{tag}</span>
                   </Badge>
                 ))}
               </div>
@@ -502,7 +564,7 @@ export function CustomerDetailPage() {
                     <p className="text-xs font-semibold text-spa-plum mb-1">
                       {cfg.fields.conditionLabel}
                     </p>
-                    <p className="text-xs text-spa-muted leading-relaxed">
+                    <p className="text-sm text-spa-muted leading-relaxed break-words whitespace-pre-line">
                       {customer.pathologyNotes || 'Chưa có ghi chú.'}
                     </p>
                   </div>
@@ -510,7 +572,7 @@ export function CustomerDetailPage() {
                     <p className="text-xs font-semibold text-spa-plum mb-1">
                       {cfg.fields.preferenceLabel}
                     </p>
-                    <p className="text-xs text-spa-muted leading-relaxed">
+                    <p className="text-sm text-spa-muted leading-relaxed break-words whitespace-pre-line">
                       {customer.treatmentProtocol || 'Chưa cập nhật phác đồ.'}
                     </p>
                   </div>
@@ -519,17 +581,17 @@ export function CustomerDetailPage() {
                       <p className="text-xs font-semibold text-spa-plum mb-1">
                         {cfg.fields.productOrSpecLabel}
                       </p>
-                      <p className="text-xs text-spa-muted leading-relaxed">
+                      <p className="text-sm text-spa-muted leading-relaxed break-words">
                         {customer.homecareNotes}
                       </p>
                     </div>
                   )}
                   {customer.deviceSettings && (
                     <div className="p-2.5 rounded-xl bg-spa-cream border border-spa-border">
-                      <p className="text-[11px] font-semibold text-spa-rose-deep">
+                      <p className="text-xs font-semibold text-spa-rose-deep">
                         {cfg.fields.extraSpecLabel}
                       </p>
-                      <p className="text-xs text-spa-plum mt-0.5">
+                      <p className="text-sm text-spa-plum mt-0.5 break-words">
                         {customer.deviceSettings}
                       </p>
                     </div>
@@ -544,9 +606,7 @@ export function CustomerDetailPage() {
                 <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
                   Chi tiết • {cfg.label}
                 </h3>
-                {!detail?.conditionNote &&
-                !detail?.preferenceNote &&
-                !detail?.productOrSpec ? (
+                {!detail?.conditionNote && !detail?.preferenceNote && !detail?.productOrSpec ? (
                   <p className="text-xs text-spa-muted">
                     Chưa có ghi chú chi tiết cho dịch vụ {cfg.label.toLowerCase()}. Bấm "Sửa HS" để bổ sung.
                   </p>
@@ -557,7 +617,7 @@ export function CustomerDetailPage() {
                         <p className="text-xs font-semibold text-spa-plum mb-1">
                           {cfg.fields.conditionLabel}
                         </p>
-                        <p className="text-xs text-spa-muted leading-relaxed">
+                        <p className="text-sm text-spa-muted leading-relaxed break-words whitespace-pre-line">
                           {detail.conditionNote}
                         </p>
                       </div>
@@ -567,17 +627,17 @@ export function CustomerDetailPage() {
                         <p className="text-xs font-semibold text-spa-plum mb-1">
                           {cfg.fields.preferenceLabel}
                         </p>
-                        <p className="text-xs text-spa-muted leading-relaxed">
+                        <p className="text-sm text-spa-muted leading-relaxed break-words">
                           {detail.preferenceNote}
                         </p>
                       </div>
                     )}
                     {detail?.productOrSpec && (
                       <div className="p-2.5 rounded-xl bg-spa-cream border border-spa-border">
-                        <p className="text-[11px] font-semibold text-spa-rose-deep">
+                        <p className="text-xs font-semibold text-spa-rose-deep">
                           {cfg.fields.productOrSpecLabel}
                         </p>
-                        <p className="text-xs text-spa-plum mt-0.5">
+                        <p className="text-sm text-spa-plum mt-0.5 break-words">
                           {detail.productOrSpec}
                         </p>
                       </div>
@@ -589,30 +649,30 @@ export function CustomerDetailPage() {
           })}
 
           <Card className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
                 {isOnlySkincare ? `Hình ảnh da (${photos.length})` : `Hình ảnh hồ sơ (${photos.length})`}
               </h3>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {photos.length >= 2 && (
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
+                    variant="outline"
                     onClick={() => setShowCompare(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-spa-cream border border-spa-border text-spa-plum text-xs font-semibold"
+                    leftIcon={<Columns2 className="w-4 h-4" />}
                   >
-                    <Columns2 className="w-3.5 h-3.5" />
-                    <span>So sánh</span>
-                  </button>
+                    So sánh
+                  </Button>
                 )}
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="soft"
                   onClick={() => photoInputRef.current?.click()}
-                  disabled={uploadingPhoto}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-spa-rose-soft text-spa-rose-deep text-xs font-semibold"
+                  loading={uploadingPhoto}
+                  leftIcon={<Camera className="w-4 h-4" />}
                 >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>{uploadingPhoto ? 'Đang tải...' : '+ Thêm ảnh'}</span>
-                </button>
+                  {uploadingPhoto ? 'Đang tải...' : 'Thêm ảnh'}
+                </Button>
               </div>
               <input
                 ref={photoInputRef}
@@ -631,7 +691,8 @@ export function CustomerDetailPage() {
                     key={photo.id}
                     type="button"
                     onClick={() => setPreviewPhoto(photo)}
-                    className="relative rounded-xl overflow-hidden border border-spa-border bg-spa-cream aspect-square group"
+                    aria-label={`Xem ảnh ngày ${formatDateVN(photo.takenAt)}`}
+                    className="relative rounded-xl overflow-hidden border border-spa-border bg-spa-cream aspect-square"
                   >
                     <img
                       src={photo.dataUrl}
@@ -640,62 +701,52 @@ export function CustomerDetailPage() {
                     />
                     {photo.tag && (
                       <span
-                        className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-semibold text-white ${
+                        className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-xs font-semibold text-white ${
                           photo.tag === 'before'
-                            ? 'bg-amber-600/85'
+                            ? 'bg-amber-600/90'
                             : photo.tag === 'after'
-                              ? 'bg-emerald-600/85'
-                              : 'bg-spa-rose-deep/85'
+                              ? 'bg-emerald-600/90'
+                              : 'bg-spa-rose-deep/90'
                         }`}
                       >
-                        {photo.tag === 'before'
-                          ? 'Trước'
-                          : photo.tag === 'after'
-                            ? 'Sau'
-                            : 'Tiến độ'}
+                        {PHOTO_TAG_LABELS[photo.tag]}
                       </span>
                     )}
-                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/55 text-[10px] text-white">
-                      {formatDateVN(photo.takenAt)}
+                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/60 text-[11px] text-white">
+                      {formatDateVN(photo.takenAt).slice(0, 5)}
                     </span>
                   </button>
                 ))}
               </div>
             ) : (
-              <div className="py-5 text-center rounded-xl border border-dashed border-spa-border bg-spa-cream/40">
+              <div className="py-5 px-3 text-center rounded-xl border border-dashed border-spa-border bg-spa-cream/40">
                 <ImageIcon className="w-6 h-6 text-spa-muted mx-auto mb-1 opacity-60" />
                 <p className="text-xs text-spa-muted">
-                  Chưa có ảnh tình trạng da. Bấm "+ Thêm ảnh" để lưu ảnh trước/sau điều trị.
+                  {photosLoading
+                    ? 'Đang tải ảnh...'
+                    : 'Chưa có ảnh. Bấm "Thêm ảnh" để lưu ảnh trước/sau điều trị.'}
                 </p>
               </div>
             )}
           </Card>
 
-          <button
-            type="button"
+          <Button
+            variant="danger"
+            block
             onClick={handleDeleteCustomer}
-            className="w-full py-2.5 rounded-2xl border border-red-200 text-red-600 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-red-50 transition-colors"
+            leftIcon={<Trash2 className="w-4 h-4" />}
           >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Xóa hồ sơ khách hàng này</span>
-          </button>
+            Xóa hồ sơ khách hàng này
+          </Button>
         </div>
       )}
 
       {/* TAB 2: PACKAGES & SESSIONS */}
       {tab === 'packages' && (
         <div className="space-y-3">
-          <button
-            type="button"
-            onClick={() => {
-              setEditingPkg(null);
-              setShowAddPackage(true);
-            }}
-            className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-xs font-semibold shadow-soft flex items-center justify-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Thêm gói dịch vụ mới</span>
-          </button>
+          <Button block onClick={openAddPackage} leftIcon={<Plus className="w-4 h-4" />}>
+            Thêm gói dịch vụ mới
+          </Button>
 
           {custPackages.length === 0 ? (
             <EmptyState
@@ -708,24 +759,19 @@ export function CustomerDetailPage() {
               const remaining = Math.max(0, pkg.totalSessions - pkg.usedSessions);
               const isLow = pkg.status === 'active' && remaining <= 2 && remaining > 0;
               const isOverdue =
-                pkg.status === 'active' &&
-                pkg.nextDueDate &&
-                diffDaysFromToday(pkg.nextDueDate) < 0;
+                pkg.status === 'active' && pkg.nextDueDate && pkg.nextDueDate < today;
               const expiryDays = pkg.expiresAt ? diffDaysFromToday(pkg.expiresAt) : null;
               const isExpired = expiryDays !== null && expiryDays < 0;
-              const isExpiringSoon =
-                expiryDays !== null && expiryDays >= 0 && expiryDays <= 30;
+              const isExpiringSoon = expiryDays !== null && expiryDays >= 0 && expiryDays <= 30;
 
               return (
                 <Card key={pkg.id} className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="text-[11px] font-medium text-spa-rose-deep">
+                      <span className="text-xs font-medium text-spa-rose-deep">
                         {CATEGORY_LABELS[pkg.category]} • Chu kỳ {pkg.cycleDays} ngày
                       </span>
-                      <h4 className="text-sm font-bold text-spa-plum">
-                        {pkg.serviceName}
-                      </h4>
+                      <h4 className="text-sm font-bold text-spa-plum break-words">{pkg.serviceName}</h4>
                     </div>
                     {pkg.status === 'completed' ? (
                       <Badge variant="success">Hoàn thành</Badge>
@@ -740,13 +786,11 @@ export function CustomerDetailPage() {
 
                   {/* Session count + ProgressBar + SessionDots */}
                   <div className="space-y-2 p-3 rounded-xl bg-spa-cream border border-spa-border">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
                       <span className="font-bold text-spa-plum">
                         Còn {remaining}/{pkg.totalSessions} buổi
                       </span>
-                      <span className="text-spa-muted">
-                        Đã dùng {pkg.usedSessions} buổi
-                      </span>
+                      <span className="text-spa-muted">Đã dùng {pkg.usedSessions} buổi</span>
                     </div>
                     <ProgressBar
                       value={pkg.usedSessions}
@@ -756,19 +800,19 @@ export function CustomerDetailPage() {
                     <SessionDots total={pkg.totalSessions} used={pkg.usedSessions} />
                   </div>
 
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-spa-muted">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0 text-spa-muted">
                       Buổi tiếp theo:{' '}
                       <strong className={isOverdue ? 'text-red-600' : 'text-spa-plum'}>
                         {pkg.status === 'paused'
-                          ? 'Đang bảo lưu'
+                          ? `Đang bảo lưu${pkg.pausedAt ? ` từ ${formatDateVN(pkg.pausedAt)}` : ''}`
                           : pkg.nextDueDate
                             ? formatDateVN(pkg.nextDueDate)
                             : 'Đã xong'}
                       </strong>
                       {pkg.expiresAt && (
                         <span
-                          className={`block text-[11px] ${
+                          className={`block text-xs ${
                             isExpired
                               ? 'text-red-600 font-semibold'
                               : isExpiringSoon
@@ -784,69 +828,64 @@ export function CustomerDetailPage() {
                               : ''}
                         </span>
                       )}
-                    </span>
+                    </div>
                     {pkg.status === 'active' && remaining > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setCheckinPkg(pkg)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-spa-rose text-white text-xs font-semibold shadow-sm"
+                      <Button
+                        size="sm"
+                        onClick={() => handleOpenCheckin(pkg)}
+                        leftIcon={<CheckCircle2 className="w-4 h-4" />}
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>+ Check-in 1 buổi</span>
-                      </button>
+                        Check-in 1 buổi
+                      </Button>
                     )}
                   </div>
 
                   {/* Package Actions Bar */}
-                  <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-spa-border/70">
-                    <button
-                      type="button"
-                      onClick={() => setCareCardPkg(pkg)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-semibold"
-                    >
-                      <Share2 className="w-3 h-3" />
-                      <span>Phiếu Zalo</span>
-                    </button>
-                    <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-spa-border/70">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setCareCardPkg(pkg)}
+                        leftIcon={<Share2 className="w-4 h-4 text-sky-600" />}
+                      >
+                        Phiếu Zalo
+                      </Button>
                       {pkg.status !== 'completed' && (
-                        <button
-                          type="button"
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={busyPkgId === pkg.id}
                           onClick={() => handleTogglePausePackage(pkg)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-spa-cream border border-spa-border text-spa-muted text-[11px] font-medium"
-                          title={pkg.status === 'paused' ? 'Tiếp tục gói' : 'Bảo lưu gói'}
+                          leftIcon={
+                            pkg.status === 'paused' ? (
+                              <PlayCircle className="w-4 h-4 text-emerald-600" />
+                            ) : (
+                              <PauseCircle className="w-4 h-4 text-amber-600" />
+                            )
+                          }
                         >
-                          {pkg.status === 'paused' ? (
-                            <>
-                              <PlayCircle className="w-3 h-3 text-emerald-600" />
-                              <span>Mở lại</span>
-                            </>
-                          ) : (
-                            <>
-                              <PauseCircle className="w-3 h-3 text-amber-600" />
-                              <span>Bảo lưu</span>
-                            </>
-                          )}
-                        </button>
+                          {pkg.status === 'paused' ? 'Mở lại' : 'Bảo lưu'}
+                        </Button>
                       )}
-                      <button
-                        type="button"
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <IconButton
+                        label="Sửa gói"
                         onClick={() => {
                           setEditingPkg(pkg);
                           setShowAddPackage(true);
                         }}
-                        className="p-1.5 rounded-lg bg-spa-cream border border-spa-border text-spa-plum"
-                        aria-label="Sửa gói"
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
+                        <Edit3 className="w-4 h-4" />
+                      </IconButton>
+                      <IconButton
+                        label="Xóa gói"
+                        variant="danger"
                         onClick={() => handleDeletePackage(pkg)}
-                        className="p-1.5 rounded-lg bg-red-50 border border-red-200 text-red-600"
-                        aria-label="Xóa gói"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        <Trash2 className="w-4 h-4" />
+                      </IconButton>
                     </div>
                   </div>
                 </Card>
@@ -860,32 +899,40 @@ export function CustomerDetailPage() {
                 Lịch sử các buổi đã làm ({custLogs.length})
               </h3>
               <div className="space-y-2">
-                {custLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="p-2.5 rounded-xl bg-spa-cream/70 border border-spa-border text-xs space-y-1"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-spa-plum">
-                        Buổi #{log.sessionNumber} • {formatDateVN(log.date)}
-                      </span>
-                      <div className="flex items-center gap-2">
+                {custLogs.map((log) => {
+                  const logPkg = pkgById.get(log.packageId);
+                  const canUndo = isLatestLogOfPackage(log);
+                  return (
+                    <div
+                      key={log.id}
+                      className="p-2.5 rounded-xl bg-spa-cream/70 border border-spa-border text-xs flex items-start gap-2"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="font-semibold text-spa-plum">
+                          Buổi #{log.sessionNumber} • {formatDateVN(log.date)}
+                        </p>
+                        <p className="text-spa-rose-deep font-medium truncate">
+                          {logPkg?.serviceName || 'Gói đã xóa'}
+                        </p>
                         {log.technicianName && (
-                          <span className="text-spa-muted">{log.technicianName}</span>
+                          <p className="text-spa-muted truncate">KTV: {log.technicianName}</p>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => handleUndoLog(log)}
-                          className="p-1 rounded-lg text-spa-muted hover:text-red-600 hover:bg-red-50"
-                          title="Hoàn tác buổi này"
-                        >
-                          <Undo2 className="w-3.5 h-3.5" />
-                        </button>
+                        {log.skinStatusNote && (
+                          <p className="text-spa-muted break-words">{log.skinStatusNote}</p>
+                        )}
                       </div>
+                      {canUndo && (
+                        <IconButton
+                          label={`Hoàn tác buổi #${log.sessionNumber}`}
+                          variant="ghost"
+                          onClick={() => handleUndoLog(log)}
+                        >
+                          <Undo2 className="w-4 h-4" />
+                        </IconButton>
+                      )}
                     </div>
-                    <p className="text-spa-muted">{log.skinStatusNote}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </Card>
           )}
@@ -897,21 +944,21 @@ export function CustomerDetailPage() {
         <div className="space-y-3">
           <Card className="space-y-3">
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="p-2 rounded-xl bg-spa-cream">
-                <p className="text-[11px] text-spa-muted">Tổng giá trị</p>
-                <p className="text-xs font-bold text-spa-plum mt-0.5">
+              <div className="p-2 rounded-xl bg-spa-cream min-w-0">
+                <p className="text-xs text-spa-muted">Tổng giá trị</p>
+                <p className="text-xs font-bold text-spa-plum mt-0.5 break-words">
                   {formatVND(financialSummary.total)}
                 </p>
               </div>
-              <div className="p-2 rounded-xl bg-emerald-50">
-                <p className="text-[11px] text-emerald-700">Đã trả</p>
-                <p className="text-xs font-bold text-emerald-700 mt-0.5">
+              <div className="p-2 rounded-xl bg-emerald-50 min-w-0">
+                <p className="text-xs text-emerald-700">Đã trả</p>
+                <p className="text-xs font-bold text-emerald-700 mt-0.5 break-words">
                   {formatVND(financialSummary.paid)}
                 </p>
               </div>
-              <div className="p-2 rounded-xl bg-red-50">
-                <p className="text-[11px] text-red-700">Còn nợ</p>
-                <p className="text-xs font-bold text-red-600 mt-0.5">
+              <div className="p-2 rounded-xl bg-red-50 min-w-0">
+                <p className="text-xs text-red-700">Còn nợ</p>
+                <p className="text-xs font-bold text-red-600 mt-0.5 break-words">
                   {formatVND(financialSummary.debt)}
                 </p>
               </div>
@@ -924,24 +971,20 @@ export function CustomerDetailPage() {
             />
             {financialSummary.debt > 0 && (
               <div className="grid grid-cols-2 gap-2 pt-1">
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
                   onClick={() => handleZaloDebtReminder()}
-                  className="py-2 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                  leftIcon={<MessageCircle className="w-4 h-4 text-sky-600" />}
                 >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>Nhắc nợ Zalo</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (indebtedPackages[0]) setPaymentPkg(indebtedPackages[0]);
-                  }}
-                  className="py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm"
+                  Nhắc nợ Zalo
+                </Button>
+                <Button
+                  variant="success"
+                  onClick={handleCollectDebtNow}
+                  leftIcon={<CreditCard className="w-4 h-4" />}
                 >
-                  <CreditCard className="w-3.5 h-3.5" />
-                  <span>Thu nợ ngay</span>
-                </button>
+                  Thu nợ ngay
+                </Button>
               </div>
             )}
           </Card>
@@ -952,24 +995,16 @@ export function CustomerDetailPage() {
               title="Chưa có gói dịch vụ nào"
               description="Thêm gói dịch vụ để theo dõi thanh toán và công nợ của khách."
               action={
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingPkg(null);
-                    setShowAddPackage(true);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-spa-rose text-white text-xs font-semibold"
-                >
-                  + Thêm gói dịch vụ
-                </button>
+                <Button onClick={openAddPackage} leftIcon={<Plus className="w-4 h-4" />}>
+                  Thêm gói dịch vụ
+                </Button>
               }
             />
           ) : (
             [...custPackages]
               .sort(
                 (a, b) =>
-                  Math.max(0, b.totalPrice - b.paidAmount) -
-                  Math.max(0, a.totalPrice - a.paidAmount)
+                  Math.max(0, b.totalPrice - b.paidAmount) - Math.max(0, a.totalPrice - a.paidAmount)
               )
               .map((pkg) => {
                 const debt = Math.max(0, pkg.totalPrice - pkg.paidAmount);
@@ -977,17 +1012,13 @@ export function CustomerDetailPage() {
                   <Card key={pkg.id} className="space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h4 className="text-sm font-bold text-spa-plum truncate">
-                          {pkg.serviceName}
-                        </h4>
-                        <p className="text-xs text-spa-muted">
-                          Mua ngày {formatDateVN(pkg.purchasedAt)}
-                        </p>
+                        <h4 className="text-sm font-bold text-spa-plum truncate">{pkg.serviceName}</h4>
+                        <p className="text-xs text-spa-muted">Mua ngày {formatDateVN(pkg.purchasedAt)}</p>
                       </div>
                       {debt === 0 ? (
                         <Badge variant="success">Đã tất toán</Badge>
                       ) : (
-                        <Badge variant="danger">Nợ {formatVND(debt)}</Badge>
+                        <Badge variant="danger">Nợ {formatShortVND(debt)}</Badge>
                       )}
                     </div>
 
@@ -998,43 +1029,42 @@ export function CustomerDetailPage() {
                       bgClass="bg-red-200"
                     />
 
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="text-spa-muted">
-                        Đã trả:{' '}
-                        <strong className="text-emerald-700">
-                          {formatVND(pkg.paidAmount)}
-                        </strong>{' '}
-                        / {formatVND(pkg.totalPrice)}
-                      </span>
-                    </div>
+                    <p className="text-xs text-spa-muted">
+                      Đã trả: <strong className="text-emerald-700">{formatVND(pkg.paidAmount)}</strong> /{' '}
+                      {formatVND(pkg.totalPrice)}
+                      {debt > 0 && (
+                        <>
+                          {' '}• Còn nợ <strong className="text-red-600">{formatVND(debt)}</strong>
+                        </>
+                      )}
+                    </p>
 
                     {debt > 0 && (
-                      <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-spa-border/70">
-                        <button
-                          type="button"
-                          onClick={() => setPaymentPkg(pkg)}
-                          className="py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1"
+                      <div className="flex flex-wrap gap-2 pt-2 border-t border-spa-border/70">
+                        <Button
+                          size="sm"
+                          variant="success"
+                          onClick={() => openPayment(pkg)}
+                          leftIcon={<CreditCard className="w-4 h-4" />}
                         >
-                          <CreditCard className="w-3.5 h-3.5" />
-                          <span>Thu tiền</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={settlingPkgId === pkg.id}
-                          onClick={() => handleQuickSettlePackage(pkg)}
-                          className="py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-60"
+                          Thu tiền
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openPayment(pkg, 'Tất toán công nợ')}
+                          leftIcon={<CheckCircle2 className="w-4 h-4 text-emerald-600" />}
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>{settlingPkgId === pkg.id ? 'Đang lưu...' : 'Tất toán'}</span>
-                        </button>
-                        <button
-                          type="button"
+                          Tất toán
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
                           onClick={() => handleZaloDebtReminder(pkg)}
-                          className="py-1.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-semibold flex items-center justify-center gap-1"
+                          leftIcon={<MessageCircle className="w-4 h-4 text-sky-600" />}
                         >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          <span>Nhắc Zalo</span>
-                        </button>
+                          Nhắc Zalo
+                        </Button>
                       </div>
                     )}
                   </Card>
@@ -1051,32 +1081,30 @@ export function CustomerDetailPage() {
                 {custPayments.map((pay) => (
                   <div
                     key={pay.id}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-spa-cream/70 border border-spa-border text-xs"
+                    className="flex items-center gap-2 p-2.5 rounded-xl bg-spa-cream/70 border border-spa-border text-xs"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="font-semibold text-spa-plum">
                         +{formatVND(pay.amount)}{' '}
                         <span className="font-normal text-spa-muted">
                           ({pay.method === 'transfer' ? 'Chuyển khoản' : 'Tiền mặt'})
                         </span>
                       </p>
-                      <p className="text-[11px] text-spa-muted truncate">
+                      <p className="text-xs text-spa-muted truncate">
+                        {formatDateVN(pay.paidAt)} •{' '}
                         {pay.type && pay.type !== 'package'
                           ? `${PAYMENT_TYPE_LABELS[pay.type]}: ${pay.itemName || ''}`
                           : pay.note || pay.itemName || 'Thanh toán gói'}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-spa-muted">{formatDateVN(pay.paidAt)}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePayment(pay)}
-                        className="p-1 rounded-lg text-spa-muted hover:text-red-600 hover:bg-red-50"
-                        title="Xóa khoản thu"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <IconButton
+                      label="Xóa khoản thu"
+                      variant="ghost"
+                      className="hover:text-red-600"
+                      onClick={() => handleDeletePayment(pay)}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </IconButton>
                   </div>
                 ))}
               </div>
@@ -1089,16 +1117,10 @@ export function CustomerDetailPage() {
         open={showEditCustomer}
         onClose={() => setShowEditCustomer(false)}
         initial={customer}
-        initialPhotos={photos}
         existingCustomers={customers}
         onSave={async (updated) => {
           await saveCustomer(updated);
-          if (updated.skinPhotos) {
-            setPhotos(updated.skinPhotos);
-          } else {
-            await reloadPhotos(customer.id);
-          }
-          showToast('Đã cập nhật hồ sơ khách hàng');
+          showToast('Đã cập nhật hồ sơ khách hàng', 'success');
         }}
       />
 
@@ -1114,7 +1136,7 @@ export function CustomerDetailPage() {
         initial={editingPkg}
         onSave={async (pkg, initialPayment, initialSession) => {
           await savePackage(pkg, initialPayment, initialSession);
-          showToast(editingPkg ? 'Đã cập nhật gói dịch vụ' : 'Đã thêm gói dịch vụ mới');
+          showToast(editingPkg ? 'Đã cập nhật gói dịch vụ' : 'Đã thêm gói dịch vụ mới', 'success');
         }}
       />
 
@@ -1128,20 +1150,53 @@ export function CustomerDetailPage() {
           if (input.photos && input.photos.length > 0) {
             await reloadPhotos(customer.id);
           }
-          showToast('Đã check-in trừ 1 buổi thành công');
+          showToast('Đã check-in trừ 1 buổi thành công', 'success');
         }}
       />
 
       <PaymentModal
         open={Boolean(paymentPkg)}
-        onClose={() => setPaymentPkg(null)}
+        onClose={() => {
+          setPaymentPkg(null);
+          setPaymentNote(undefined);
+        }}
         pkg={paymentPkg}
         customerName={customer.fullName}
+        defaultNote={paymentNote}
         onConfirm={async (input) => {
           await recordPayment(input);
-          showToast('Đã ghi nhận thanh toán');
+          showToast('Đã ghi nhận thanh toán', 'success');
         }}
       />
+
+      {/* L7: chọn gói cần thu khi khách nợ nhiều gói */}
+      <Modal open={showDebtPicker} onClose={() => setShowDebtPicker(false)} title="Chọn gói cần thu nợ">
+        <div className="space-y-2">
+          {indebtedPackages.map((pkg) => {
+            const debt = Math.max(0, pkg.totalPrice - pkg.paidAmount);
+            return (
+              <button
+                key={pkg.id}
+                type="button"
+                onClick={() => {
+                  setShowDebtPicker(false);
+                  openPayment(pkg);
+                }}
+                className="w-full min-h-[56px] p-3 rounded-xl border border-spa-border bg-white hover:bg-spa-cream flex items-center gap-3 text-left transition"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-spa-plum truncate">{pkg.serviceName}</p>
+                  <p className="text-xs text-spa-muted">
+                    Đã trả {formatVND(pkg.paidAmount)} / {formatVND(pkg.totalPrice)}
+                  </p>
+                </div>
+                <span className="text-sm font-bold text-red-600 shrink-0">{formatShortVND(debt)}</span>
+                <ChevronRight className="w-4 h-4 text-spa-muted shrink-0" />
+              </button>
+            );
+          })}
+        </div>
+      </Modal>
 
       <PhotoCompareModal
         open={showCompare}
@@ -1157,17 +1212,14 @@ export function CustomerDetailPage() {
         spaPhone={settings.spaPhone}
         spaAddress={settings.spaAddress}
         customer={customer}
-        pkg={careCardPkg}
+        pkg={careCardPkg ? pkgById.get(careCardPkg.id) || careCardPkg : null}
       />
 
       <Modal
         open={Boolean(previewPhoto)}
         onClose={() => setPreviewPhoto(null)}
-        title={
-          previewPhoto
-            ? `Ảnh da • ${formatDateVN(previewPhoto.takenAt)}`
-            : 'Ảnh tình trạng da'
-        }
+        busy={photoBusy}
+        title={previewPhoto ? `Ảnh • ${formatDateVN(previewPhoto.takenAt)}` : 'Ảnh tình trạng da'}
       >
         {previewPhoto && (
           <div className="space-y-3">
@@ -1177,32 +1229,26 @@ export function CustomerDetailPage() {
               className="w-full max-h-[55vh] object-contain rounded-2xl bg-spa-cream border border-spa-border"
             />
             {previewPhoto.caption && (
-              <p className="text-xs text-spa-muted text-center">{previewPhoto.caption}</p>
+              <p className="text-sm text-spa-muted text-center break-words">{previewPhoto.caption}</p>
             )}
-            <div className="grid grid-cols-3 gap-1.5">
-              {(['before', 'progress', 'after'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => handleUpdatePhotoTag(previewPhoto, t)}
-                  className={`py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-                    previewPhoto.tag === t
-                      ? 'bg-spa-rose text-white border-spa-rose-deep'
-                      : 'bg-spa-cream text-spa-muted border-spa-border'
-                  }`}
-                >
-                  {PHOTO_TAG_LABELS[t]}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => handleDeletePhoto(previewPhoto.id)}
-              className="w-full py-2.5 rounded-xl border border-red-200 text-red-600 text-xs font-semibold flex items-center justify-center gap-1.5"
+            <Segmented
+              ariaLabel="Nhãn ảnh"
+              value={(previewPhoto.tag || 'progress') as PhotoTag}
+              onChange={(t) => handleUpdatePhotoTag(previewPhoto, t)}
+              options={(['before', 'progress', 'after'] as const).map((t) => ({
+                value: t,
+                label: PHOTO_TAG_LABELS[t],
+              }))}
+            />
+            <Button
+              variant="danger"
+              block
+              loading={photoBusy}
+              onClick={() => handleDeletePhoto(previewPhoto)}
+              leftIcon={<Trash2 className="w-4 h-4" />}
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Xóa ảnh này</span>
-            </button>
+              Xóa ảnh này
+            </Button>
           </div>
         )}
       </Modal>

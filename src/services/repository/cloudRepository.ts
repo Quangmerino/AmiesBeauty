@@ -4,12 +4,17 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
+  limit,
   query,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
   type DocumentReference,
   type Firestore,
+  type UpdateData,
+  type DocumentData,
 } from 'firebase/firestore';
 import type {
   AppSettings,
@@ -26,7 +31,7 @@ import type {
 } from '../../types/models';
 import { getFirebaseServices, hasFirebaseConfig } from '../firebase/config';
 import { DEFAULT_SERVICES, DEFAULT_SETTINGS } from './defaults';
-import type { DataRepository } from './types';
+import type { DataRepository, WriteOp } from './types';
 
 export { hasFirebaseConfig as hasCloudConfig };
 
@@ -76,11 +81,36 @@ export class CloudRepository implements DataRepository {
     if (!snap.exists()) {
       const batch = writeBatch(this.db);
       batch.set(settingsRef, stripUndefined(DEFAULT_SETTINGS));
-      for (const srv of DEFAULT_SERVICES) {
-        batch.set(doc(this.db, 'services', srv.id), stripUndefined(srv));
+      // Chỉ tạo dịch vụ mẫu khi chưa có dịch vụ nào — tránh ghi đè dịch vụ đã sửa
+      const existingServices = await getDocs(query(collection(this.db, 'services'), limit(1)));
+      if (existingServices.empty) {
+        for (const srv of DEFAULT_SERVICES) {
+          batch.set(doc(this.db, 'services', srv.id), stripUndefined(srv));
+        }
       }
       await batch.commit();
     }
+  }
+
+  /** Ghi nhiều document trong 1 lần commit (tất cả thành công hoặc không gì thay đổi) */
+  async writeAll(ops: WriteOp[]): Promise<void> {
+    if (ops.length === 0) return;
+    const batch = writeBatch(this.db);
+    for (const op of ops) {
+      const ref = doc(this.db, op.path.join('/'));
+      if (op.type === 'set') batch.set(ref, stripUndefined(op.data));
+      else if (op.type === 'update') batch.update(ref, op.data as UpdateData<DocumentData>);
+      else batch.delete(ref);
+    }
+    await batch.commit();
+  }
+
+  async incrementPackageField(
+    pkgId: string,
+    field: 'usedSessions' | 'paidAmount',
+    delta: number
+  ): Promise<void> {
+    await updateDoc(doc(this.db, 'packages', pkgId), { [field]: increment(delta) });
   }
 
   async getSettings(): Promise<AppSettings> {
@@ -214,46 +244,53 @@ export class CloudRepository implements DataRepository {
       doc(this.db, 'customers', customer.id),
       stripUndefined(lightweightCustomer)
     );
-    if (skinPhotos !== undefined) {
-      const existingSnap = await getDocs(
-        collection(this.db, 'customers', customer.id, 'photos')
-      );
-      const incomingIds = new Set(skinPhotos.map((p) => p.id));
-      const toDelete = existingSnap.docs
-        .filter((d) => !incomingIds.has(d.id))
-        .map((d) => d.ref);
-      if (toDelete.length > 0) {
-        await commitDeletes(this.db, toDelete);
-      }
-      if (skinPhotos.length > 0) {
-        await commitSets(
-          this.db,
-          skinPhotos.map((photo) => ({
-            ref: doc(this.db, 'customers', customer.id, 'photos', photo.id),
-            data: stripUndefined(photo),
-          }))
+    // Chỉ THÊM ảnh mới được truyền vào (VD: ảnh tải lúc tạo khách).
+    // Tuyệt đối không xóa ảnh ở đây — xóa ảnh phải đi qua deleteCustomerPhoto.
+    if (skinPhotos && skinPhotos.length > 0) {
+      for (const photo of skinPhotos) {
+        await setDoc(
+          doc(this.db, 'customers', customer.id, 'photos', photo.id),
+          stripUndefined(photo)
         );
       }
     }
   }
 
+  async patchCustomer(id: string, fields: Partial<Customer>): Promise<void> {
+    const { skinPhotos: _ignored, ...rest } = fields;
+    await updateDoc(doc(this.db, 'customers', id), stripUndefined(rest) as UpdateData<DocumentData>);
+  }
+
   async deleteCustomer(id: string): Promise<void> {
-    const [photosSnap, pkgsSnap, logsSnap, paysSnap] = await Promise.all([
+    const [photosSnap, pkgsSnap, logsSnap, paysSnap, apptSnap] = await Promise.all([
       getDocs(collection(this.db, 'customers', id, 'photos')),
       getDocs(query(collection(this.db, 'packages'), where('customerId', '==', id))),
       getDocs(query(collection(this.db, 'sessionLogs'), where('customerId', '==', id))),
       getDocs(query(collection(this.db, 'payments'), where('customerId', '==', id))),
+      getDocs(query(collection(this.db, 'appointments'), where('customerId', '==', id))),
     ]);
 
     const refs: DocumentReference[] = [
       ...photosSnap.docs.map((d) => d.ref),
       ...pkgsSnap.docs.map((d) => d.ref),
       ...logsSnap.docs.map((d) => d.ref),
-      ...paysSnap.docs.map((d) => d.ref),
       doc(this.db, 'customers', id),
     ];
-
     await commitDeletes(this.db, refs);
+
+    // Giữ phiếu thu để doanh thu các tháng trước không bị thay đổi; lịch hẹn chỉ gỡ liên kết.
+    const updates = [
+      ...paysSnap.docs.map((d) => ({ ref: d.ref, data: { orphaned: true } })),
+      ...apptSnap.docs.map((d) => ({
+        ref: d.ref,
+        data: { customerId: null, packageId: null },
+      })),
+    ];
+    for (let i = 0; i < updates.length; i += BATCH_LIMIT) {
+      const batch = writeBatch(this.db);
+      for (const u of updates.slice(i, i + BATCH_LIMIT)) batch.update(u.ref, u.data);
+      await batch.commit();
+    }
   }
 
   async listCustomerPhotos(customerId: string): Promise<CustomerPhoto[]> {
@@ -289,12 +326,25 @@ export class CloudRepository implements DataRepository {
       getDocs(query(collection(this.db, 'sessionLogs'), where('packageId', '==', id))),
       getDocs(query(collection(this.db, 'payments'), where('packageId', '==', id))),
     ]);
-    const refs: DocumentReference[] = [
+    await commitDeletes(this.db, [
       ...logsSnap.docs.map((d) => d.ref),
-      ...paysSnap.docs.map((d) => d.ref),
       doc(this.db, 'packages', id),
-    ];
-    await commitDeletes(this.db, refs);
+    ]);
+    // Giữ phiếu thu của gói đã xóa để doanh thu cũ không thay đổi
+    for (let i = 0; i < paysSnap.docs.length; i += BATCH_LIMIT) {
+      const batch = writeBatch(this.db);
+      for (const d of paysSnap.docs.slice(i, i + BATCH_LIMIT)) {
+        batch.update(d.ref, { orphaned: true });
+      }
+      await batch.commit();
+    }
+  }
+
+  async countSessionLogs(packageId: string): Promise<SessionLog[]> {
+    const snap = await getDocs(
+      query(collection(this.db, 'sessionLogs'), where('packageId', '==', packageId))
+    );
+    return snap.docs.map((d) => d.data() as SessionLog);
   }
 
   async listSessionLogs(opts?: {

@@ -70,6 +70,8 @@ export interface SpaAppointment {
   technicianName?: string;
   note?: string;
   status: 'planned' | 'completed' | 'cancelled';
+  /** Buổi check-in đã trừ khi hoàn thành lịch (tránh trừ 2 lần khi Mở lại) */
+  checkinLogId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -145,6 +147,8 @@ export interface PaymentRecord {
   method: 'cash' | 'transfer';
   paidAt: string;
   note?: string;
+  /** Đánh dấu khi khách/gói đã bị xóa — giữ phiếu thu để không làm đổi doanh thu cũ */
+  orphaned?: boolean;
 }
 
 export type ExpenseCategory =
@@ -179,6 +183,10 @@ export interface CustomerPackage {
   expiresAt?: string;
   nextDueDate?: string;
   lastRemindedAt?: string;
+  /** Tạm ẩn khỏi danh sách nhắc tới hết ngày này (không thay đổi nextDueDate thật) */
+  snoozedUntil?: string;
+  /** Ngày bắt đầu bảo lưu, dùng để dời ngày hẹn khi mở lại gói */
+  pausedAt?: string;
   status: 'active' | 'completed' | 'paused';
   notes?: string;
 }

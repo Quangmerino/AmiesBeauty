@@ -30,6 +30,16 @@ export async function openZaloWithMessage(
   phone: string,
   message: string
 ): Promise<boolean> {
+  // Mở Zalo ĐỒNG BỘ ngay trong cử chỉ bấm của người dùng (trước mọi await)
+  // để Safari iOS không chặn popup.
+  const cleanPhone = normalizePhone(phone);
+  const zaloUrl = `https://zalo.me/${cleanPhone}`;
+  try {
+    window.open(zaloUrl, '_blank', 'noopener,noreferrer');
+  } catch {
+    // ignore — vẫn thử copy tin nhắn
+  }
+
   let copied = false;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -39,10 +49,6 @@ export async function openZaloWithMessage(
   } catch {
     copied = false;
   }
-
-  const cleanPhone = normalizePhone(phone);
-  const zaloUrl = `https://zalo.me/${cleanPhone}`;
-  window.open(zaloUrl, '_blank', 'noopener,noreferrer');
   return copied;
 }
 

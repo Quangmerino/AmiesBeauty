@@ -1,10 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Modal } from '../ui/Modal';
-import { CurrencyHelper } from '../ui/CurrencyHelper';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Modal, ModalActions } from '../ui/Modal';
 import { FormErrorBanner } from '../ui/FormErrorBanner';
+import { DatePickerField } from '../ui/DateTimePicker';
+import { Button, Field, Input, MoneyInput, Select, ToggleChip } from '../ui/form';
 import { useToast } from '../ui/Toast';
+import { useApp } from '../../store/AppContext';
 import type { ExpenseCategory, ExpenseRecord } from '../../types/models';
-import { EXPENSE_CATEGORY_LABELS, generateId, todayISO } from '../../utils/format';
+import { EXPENSE_CATEGORY_LABELS, formatVND, generateId } from '../../utils/format';
 import { getFriendlyErrorMessage } from '../../utils/errors';
 
 interface ExpenseModalProps {
@@ -13,13 +15,25 @@ interface ExpenseModalProps {
   onSave: (expense: ExpenseRecord) => Promise<void>;
 }
 
+const AMOUNT_PRESETS = [
+  { label: '200k', value: 200_000 },
+  { label: '500k', value: 500_000 },
+  { label: '1tr', value: 1_000_000 },
+  { label: '2tr', value: 2_000_000 },
+];
+
+const MIN_AMOUNT = 1_000;
+
 export function ExpenseModal({ open, onClose, onSave }: ExpenseModalProps) {
   const { showToast } = useToast();
+  const { today } = useApp();
+  const ids = { title: useId(), category: useId(), amount: useId(), note: useId() };
+
   const [title, setTitle] = useState('');
   const [formError, setFormError] = useState('');
   const [category, setCategory] = useState<ExpenseCategory>('supplies');
-  const [amount, setAmount] = useState(500000);
-  const [date, setDate] = useState(todayISO());
+  const [amount, setAmount] = useState(0);
+  const [date, setDate] = useState(today);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -27,31 +41,37 @@ export function ExpenseModal({ open, onClose, onSave }: ExpenseModalProps) {
     if (!open) return;
     setTitle('');
     setCategory('supplies');
-    setAmount(500000);
-    setDate(todayISO());
+    setAmount(0);
+    setDate(today);
     setNote('');
     setFormError('');
+    // Chỉ reset khi mở modal
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  const fail = (msg: string) => {
+    setFormError(msg);
+    showToast(msg, 'error');
+  };
 
   const handleSubmit = async (e?: FormEvent) => {
     if (e) e.preventDefault();
+    if (saving) return;
     setFormError('');
     if (!title.trim()) {
-      const msg = 'Vui lòng nhập tên khoản chi phí.';
-      setFormError(msg);
-      showToast(msg, 'error');
+      fail('Vui lòng nhập tên khoản chi phí.');
       return;
     }
-    if (!amount || amount <= 0) {
-      const msg = 'Vui lòng nhập số tiền chi lớn hơn 0.';
-      setFormError(msg);
-      showToast(msg, 'error');
+    if (!Number.isInteger(amount) || amount < MIN_AMOUNT) {
+      fail(`Số tiền chi phải là số nguyên từ ${formatVND(MIN_AMOUNT)} trở lên.`);
       return;
     }
     if (!date) {
-      const msg = 'Vui lòng chọn ngày chi.';
-      setFormError(msg);
-      showToast(msg, 'error');
+      fail('Vui lòng chọn ngày chi.');
+      return;
+    }
+    if (date > today) {
+      fail('Ngày chi không được ở tương lai.');
       return;
     }
     setSaving(true);
@@ -67,121 +87,101 @@ export function ExpenseModal({ open, onClose, onSave }: ExpenseModalProps) {
       });
       onClose();
     } catch (err) {
-      const msg = getFriendlyErrorMessage(err);
-      setFormError(msg);
-      showToast(msg, 'error');
+      fail(getFriendlyErrorMessage(err));
     } finally {
       setSaving(false);
     }
   };
 
+  const dirty = Boolean(title.trim() || note.trim() || amount > 0);
+
   return (
     <Modal
       open={open}
       onClose={onClose}
+      busy={saving}
+      confirmCloseMessage={dirty && !saving ? 'Bỏ khoản chi đang nhập?' : undefined}
       title="Ghi nhận chi phí Spa"
       footer={
         <div className="space-y-2">
           <FormErrorBanner message={formError} />
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-            >
+          <ModalActions>
+            <Button variant="outline" onClick={onClose} disabled={saving}>
               Hủy
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSubmit()}
-              disabled={saving}
-              className="flex-1 py-2.5 rounded-xl bg-spa-rose text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-            >
+            </Button>
+            <Button onClick={() => handleSubmit()} loading={saving}>
               {saving ? 'Đang lưu...' : 'Lưu chi phí'}
-            </button>
-          </div>
+            </Button>
+          </ModalActions>
         </div>
       }
     >
-      <form id="expense-form" noValidate onSubmit={handleSubmit} className="space-y-3.5">
-        <div>
-          <label className="block text-xs font-semibold text-spa-plum mb-1">
-            Khoản chi <span className="text-red-500">*</span>
-          </label>
-          <input
-            required
+      <form id="expense-form" noValidate onSubmit={handleSubmit} className="space-y-4">
+        <Field label="Khoản chi" htmlFor={ids.title} required>
+          <Input
+            id={ids.title}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="VD: Nhập serum B5, Tiền điện tháng 12..."
-            className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm"
           />
-        </div>
+        </Field>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              Nhóm chi phí
-            </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
-              className="w-full px-3 py-2.5 rounded-xl border border-spa-border text-sm bg-white"
-            >
-              {Object.entries(EXPENSE_CATEGORY_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              Ngày chi
-            </label>
-            <input
-              type="date"
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-spa-border text-sm"
-            />
-          </div>
-        </div>
+        <Field label="Nhóm chi phí" htmlFor={ids.category}>
+          <Select
+            id={ids.category}
+            value={category}
+            onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
+          >
+            {Object.entries(EXPENSE_CATEGORY_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </Field>
 
-        <div>
-          <label className="block text-xs font-semibold text-spa-plum mb-1">
-            Số tiền (VNĐ) <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="number"
-            required
-            min={1000}
-            step={10000}
+        <Field
+          label="Số tiền (VNĐ)"
+          htmlFor={ids.amount}
+          required
+          hint={amount > 0 ? `= ${formatVND(amount)}` : 'Tối thiểu 1.000đ'}
+        >
+          <MoneyInput
+            id={ids.amount}
             value={amount}
-            onChange={(e) => setAmount(Number(e.target.value))}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm font-semibold"
+            onValueChange={setAmount}
+            className="font-semibold"
           />
-          <CurrencyHelper
-            amount={amount}
-            presets={[
-              { label: '200k', value: 200000 },
-              { label: '500k', value: 500000 },
-              { label: '1tr', value: 1000000 },
-              { label: '2tr', value: 2000000 },
-            ]}
-            onSelect={setAmount}
-          />
-        </div>
+          <div className="flex flex-wrap gap-2 pt-1">
+            {AMOUNT_PRESETS.map((p) => (
+              <ToggleChip
+                key={p.value}
+                active={amount === p.value}
+                onClick={() => setAmount(p.value)}
+              >
+                {p.label}
+              </ToggleChip>
+            ))}
+          </div>
+        </Field>
 
-        <div>
-          <label className="block text-xs font-semibold text-spa-plum mb-1">Ghi chú</label>
-          <input
+        <DatePickerField
+          label="Ngày chi"
+          required
+          mode="past"
+          max={today}
+          value={date}
+          onChange={setDate}
+        />
+
+        <Field label="Ghi chú" htmlFor={ids.note}>
+          <Input
+            id={ids.note}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Nhà cung cấp, hóa đơn..."
-            className="w-full px-3.5 py-2 rounded-xl border border-spa-border text-sm"
           />
-        </div>
+        </Field>
       </form>
     </Modal>
   );

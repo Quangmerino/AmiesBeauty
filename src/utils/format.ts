@@ -17,14 +17,16 @@ export function formatVND(amount: number): string {
 }
 
 export function formatShortVND(amount: number): string {
-  if (amount >= 1_000_000) {
-    const m = amount / 1_000_000;
-    return `${Number.isInteger(m) ? m : m.toFixed(1)}tr`;
-  }
-  if (amount >= 1_000) {
-    return `${Math.round(amount / 1_000)}k`;
-  }
-  return `${amount}đ`;
+  const value = Math.round(Number(amount) || 0);
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  const fmt = (n: number) =>
+    new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(n);
+  if (abs >= 1_000_000_000) return `${sign}${fmt(abs / 1_000_000_000)} tỷ`;
+  // 999.500đ làm tròn thành 1tr (không hiển thị "1000k")
+  if (abs >= 999_500) return `${sign}${fmt(Math.round(abs / 100_000) / 10)}tr`;
+  if (abs >= 1_000) return `${sign}${Math.round(abs / 1_000)}k`;
+  return `${sign}${abs}đ`;
 }
 
 export function todayISO(): string {
@@ -51,8 +53,17 @@ export function formatDateVN(dateStr?: string): string {
   }
 }
 
+/** Chuẩn hóa SĐT Việt Nam: bỏ ký tự lạ, đổi đầu +84/84 thành 0 */
 export function normalizePhone(phone: string): string {
-  return phone.replace(/[^\d]/g, '');
+  let digits = (phone || '').replace(/[^\d]/g, '');
+  if (digits.startsWith('84') && digits.length >= 11) digits = `0${digits.slice(2)}`;
+  return digits;
+}
+
+/** SĐT di động/cố định VN hợp lệ: 10 chữ số bắt đầu bằng 0 (chấp nhận 10–11 số cho máy bàn) */
+export function isValidVNPhone(phone: string): boolean {
+  const digits = normalizePhone(phone);
+  return /^0\d{9,10}$/.test(digits);
 }
 
 /** Bỏ dấu tiếng Việt để tìm kiếm nhanh không dấu */
@@ -73,11 +84,38 @@ export function generateId(prefix = 'id'): string {
 
 /** Trừ phút từ giờ HH:mm (dùng cho báo thức trước 15 phút) */
 export function subtractMinutesFromTime(time: string, minutes = 15): string {
-  const [hh, mm] = time.split(':').map(Number);
+  const [hh, mm] = (time || '00:00').split(':').map(Number);
   const total = ((hh || 0) * 60 + (mm || 0) - minutes + 24 * 60) % (24 * 60);
   const nh = Math.floor(total / 60);
   const nm = total % 60;
   return `${String(nh).padStart(2, '0')}:${String(nm).padStart(2, '0')}`;
+}
+
+/**
+ * Tính thời điểm báo thức thực tế (có xét qua nửa đêm) và khoảng cách tới hiện tại.
+ * Dùng để chỉ cho đặt Báo thức iPhone khi lịch hẹn nằm trong 24 giờ tới
+ * (vì phím tắt Báo thức của iOS chỉ đặt theo giờ, không theo ngày).
+ */
+export function getAlarmInfo(date: string, time: string, leadMinutes = 15) {
+  const [y, m, d] = (date || todayISO()).split('-').map(Number);
+  const [hh, mm] = (time || '09:00').split(':').map(Number);
+  const appointmentAt = new Date(y, (m || 1) - 1, d || 1, Number.isFinite(hh) ? hh : 9, Number.isFinite(mm) ? mm : 0, 0);
+  const alarmAt = new Date(appointmentAt.getTime() - leadMinutes * 60_000);
+  const now = new Date();
+  const msUntilAlarm = alarmAt.getTime() - now.getTime();
+  const alarmDate = format(alarmAt, 'yyyy-MM-dd');
+  return {
+    appointmentAt,
+    alarmAt,
+    alarmTime: format(alarmAt, 'HH:mm'),
+    alarmDate,
+    /** Báo thức rơi vào ngày hôm trước lịch hẹn (VD: hẹn 00:10 → 23:55 hôm trước) */
+    isPreviousDay: alarmDate !== date,
+    isPast: msUntilAlarm <= 0,
+    /** Có thể đặt bằng Báo thức iPhone (chỉ đúng khi sẽ kêu trong vòng 24 giờ tới) */
+    canUseClockAlarm: msUntilAlarm > 0 && msUntilAlarm <= 24 * 60 * 60_000,
+    msUntilAlarm,
+  };
 }
 
 /** Tạo tiêu đề chuẩn cho báo thức & lịch iPhone: "Làm móng cho chị Lan lúc 09:00" */
@@ -103,18 +141,23 @@ export function buildAppointmentAlarmTitle(params: {
 export function exportToCsv(
   filename: string,
   headers: string[],
-  rows: (string | number | undefined)[] []
+  rows: (string | number | undefined)[] [],
+  options: { textColumns?: number[] } = {}
 ): void {
-  const escape = (val: string | number | undefined) => {
-    const s = String(val ?? '');
-    if (/[",\n\r]/.test(s)) {
-      return `"${s.replace(/"/g, '""')}"`;
-    }
+  const textCols = new Set(options.textColumns || []);
+  const escape = (val: string | number | undefined, colIndex: number) => {
+    let s = String(val ?? '');
+    // Chặn chèn công thức Excel (=, +, -, @) từ dữ liệu người dùng nhập
+    if (typeof val === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    // Giữ số 0 đầu của SĐT khi mở bằng Excel
+    if (textCols.has(colIndex) && s) return `="${s.replace(/"/g, '""')}"`;
+    if (/[",\n\r;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
     return s;
   };
   const lines = [
-    headers.map(escape).join(','),
-    ...rows.map((r) => r.map(escape).join(',')),
+    'sep=,',
+    headers.map((h, i) => escape(h, -1 - i)).join(','),
+    ...rows.map((r) => r.map((v, i) => escape(v, i)).join(',')),
   ];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
     type: 'text/csv;charset=utf-8;',
@@ -126,7 +169,8 @@ export function exportToCsv(
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  // Hoãn thu hồi URL để Safari/iOS kịp tải file
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 export const CATEGORY_LABELS: Record<ServiceCategory, string> = {

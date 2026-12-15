@@ -2,12 +2,12 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Khuyến nghị bảo mật (T1):
-    // 1. Tắt đăng ký mới (Email/Password sign-up) trên Firebase Console hoặc chỉ tạo user thủ công.
-    // 2. Điền danh sách email quản trị vào mảng bên dưới và đổi thành:
-    //    request.auth != null && request.auth.token.email in ['admin@amiesspa.vn']
+    // Chỉ email quản trị trong danh sách mới được đọc/ghi dữ liệu nội bộ.
+    // Thêm email mới vào mảng ADMIN_EMAILS khi cần cấp quyền cho người khác.
     function isAdmin() {
-      return request.auth != null && request.auth.token.email != null;
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() in ['huongspa90@gmail.com'];
     }
 
     match /settings/{docId} {

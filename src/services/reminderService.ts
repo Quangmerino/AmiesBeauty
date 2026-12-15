@@ -1,5 +1,6 @@
+import { differenceInCalendarDays, parseISO } from 'date-fns';
 import type { Customer, CustomerPackage, SpaAppointment } from '../types/models';
-import { diffDaysFromToday, normalizePhone, todayISO } from '../utils/format';
+import { normalizePhone, todayISO } from '../utils/format';
 
 export type ReminderGroup = 'overdue' | 'today' | 'upcoming';
 
@@ -33,25 +34,37 @@ export interface InactiveCustomerItem {
   lastVisitDate: string;
 }
 
+/** Số ngày từ `today` tới `dateStr` (âm = đã qua) — không phụ thuộc đồng hồ máy */
+function diffDays(dateStr: string, today: string): number {
+  return differenceInCalendarDays(parseISO(dateStr), parseISO(today));
+}
+
+/** Gói đang tạm ẩn nhắc ("Hẹn lại +3 ngày") */
+export function isPackageSnoozed(pkg: CustomerPackage, today: string = todayISO()): boolean {
+  return Boolean(pkg.snoozedUntil && pkg.snoozedUntil > today);
+}
+
 export function buildReminders(
   customers: Customer[],
   packages: CustomerPackage[],
-  appointments: SpaAppointment[]
+  appointments: SpaAppointment[],
+  today: string = todayISO()
 ): ReminderItem[] {
   const customerMap = new Map<string, Customer>(customers.map((c) => [c.id, c]));
-  const today = todayISO();
   const plannedAppts = appointments.filter((a) => a.status === 'planned' && a.date >= today);
   const items: ReminderItem[] = [];
 
   for (const pkg of packages) {
     if (pkg.status !== 'active' || !pkg.nextDueDate) continue;
+    // L13: tạm ẩn tới hết ngày snoozedUntil - 1, không dựa vào việc đổi nextDueDate
+    if (isPackageSnoozed(pkg, today)) continue;
     const remaining = Math.max(0, pkg.totalSessions - pkg.usedSessions);
     if (remaining <= 0) continue;
 
     const customer = customerMap.get(pkg.customerId);
     if (!customer) continue;
 
-    const daysDiff = diffDaysFromToday(pkg.nextDueDate);
+    const daysDiff = diffDays(pkg.nextDueDate, today);
     if (daysDiff > 3) continue;
 
     let group: ReminderGroup = 'today';
@@ -64,7 +77,10 @@ export function buildReminders(
       (a) =>
         a.packageId === pkg.id ||
         a.customerId === customer.id ||
-        (a.customerPhone && normalizePhone(a.customerPhone) === cleanPhone)
+        (!a.customerId &&
+          a.customerPhone &&
+          cleanPhone &&
+          normalizePhone(a.customerPhone) === cleanPhone)
     );
 
     items.push({
@@ -83,12 +99,36 @@ export function buildReminders(
   return items.sort((a, b) => a.daysDiff - b.daysDiff);
 }
 
+/**
+ * L20: Bộ đếm dùng chung cho badge tab "Tổng quan" và tiêu đề Dashboard.
+ * = số gói đến hạn hôm nay hoặc quá hạn, chưa nhắc hôm nay, không đang tạm ẩn.
+ */
+export function countDueToday(
+  customers: Customer[],
+  packages: CustomerPackage[],
+  today: string = todayISO()
+): number {
+  return buildReminders(customers, packages, [], today).filter(
+    (r) => r.daysDiff <= 0 && !r.remindedToday
+  ).length;
+}
+
+function isLeapYear(y: number): boolean {
+  return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+}
+
+/** Ngày sinh nhật trong năm `year` (29/02 năm không nhuận → 28/02) */
+function birthdayInYear(year: number, month: number, day: number): Date {
+  const d = month === 1 && day === 29 && !isLeapYear(year) ? 28 : day;
+  return new Date(year, month, d);
+}
+
 export function buildBirthdayReminders(
   customers: Customer[],
-  withinDays = 14
+  withinDays = 14,
+  today: string = todayISO()
 ): BirthdayItem[] {
-  const now = new Date();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayStart = parseISO(today);
   const items: BirthdayItem[] = [];
 
   for (const customer of customers) {
@@ -98,18 +138,19 @@ export function buildBirthdayReminders(
     const month = parts[1] - 1;
     const day = parts[2];
 
-    let nextBday = new Date(todayStart.getFullYear(), month, day);
+    let nextBday = birthdayInYear(todayStart.getFullYear(), month, day);
     if (nextBday < todayStart) {
-      nextBday = new Date(todayStart.getFullYear() + 1, month, day);
+      nextBday = birthdayInYear(todayStart.getFullYear() + 1, month, day);
     }
 
-    const diffMs = nextBday.getTime() - todayStart.getTime();
-    const daysUntil = Math.round(diffMs / (1000 * 60 * 60 * 24));
+    const daysUntil = differenceInCalendarDays(nextBday, todayStart);
     if (daysUntil >= 0 && daysUntil <= withinDays) {
       items.push({
         customer,
         daysUntil,
-        dayMonthLabel: `${String(day).padStart(2, '0')}/${String(month + 1).padStart(2, '0')}`,
+        dayMonthLabel: `${String(nextBday.getDate()).padStart(2, '0')}/${String(
+          nextBday.getMonth() + 1
+        ).padStart(2, '0')}`,
       });
     }
   }
@@ -139,18 +180,29 @@ export function buildLowSessionReminders(
 export function buildInactiveCustomers(
   customers: Customer[],
   packages: CustomerPackage[],
-  inactiveDays = 60
+  inactiveDays = 60,
+  today: string = todayISO()
 ): InactiveCustomerItem[] {
-  const activeCustomerIds = new Set(
-    packages.filter((p) => p.status === 'active').map((p) => p.customerId)
+  // L19: gói bảo lưu (paused) vẫn tính là "đang có gói" → không đưa vào danh sách
+  const customerIdsWithPackage = new Set(
+    packages
+      .filter((p) => p.status === 'active' || p.status === 'paused')
+      .map((p) => p.customerId)
   );
   const items: InactiveCustomerItem[] = [];
 
   for (const customer of customers) {
-    if (activeCustomerIds.has(customer.id)) continue;
-    const lastDate = customer.lastVisitDate || customer.updatedAt.slice(0, 10);
+    if (customerIdsWithPackage.has(customer.id)) continue;
+    // L19: lastVisitDate → createdAt (không dùng updatedAt vì sửa hồ sơ làm khách "trẻ lại")
+    const lastDate = customer.lastVisitDate || (customer.createdAt || '').slice(0, 10);
     if (!lastDate) continue;
-    const daysSince = -diffDaysFromToday(lastDate);
+    let daysSince: number;
+    try {
+      daysSince = -diffDays(lastDate, today);
+    } catch {
+      continue;
+    }
+    if (!Number.isFinite(daysSince)) continue;
     if (daysSince >= inactiveDays) {
       items.push({
         customer,

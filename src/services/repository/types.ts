@@ -12,8 +12,21 @@ import type {
   SpaProduct,
 } from '../../types/models';
 
+export type WriteOp =
+  | { type: 'set'; path: string[]; data: object }
+  | { type: 'update'; path: string[]; data: Record<string, unknown> }
+  | { type: 'delete'; path: string[] };
+
 export interface DataRepository {
   init(): Promise<void>;
+
+  /** Ghi nhiều document nguyên tử trong 1 batch */
+  writeAll(ops: WriteOp[]): Promise<void>;
+  incrementPackageField(
+    pkgId: string,
+    field: 'usedSessions' | 'paidAmount',
+    delta: number
+  ): Promise<void>;
 
   // Settings
   getSettings(): Promise<AppSettings>;
@@ -32,6 +45,7 @@ export interface DataRepository {
   // Customers & Photos
   listCustomers(): Promise<Customer[]>;
   saveCustomer(customer: Customer): Promise<void>;
+  patchCustomer(id: string, fields: Partial<Customer>): Promise<void>;
   deleteCustomer(id: string): Promise<void>;
   listCustomerPhotos(customerId: string): Promise<CustomerPhoto[]>;
   saveCustomerPhoto(customerId: string, photo: CustomerPhoto): Promise<void>;
@@ -41,6 +55,7 @@ export interface DataRepository {
   listPackages(customerId?: string): Promise<CustomerPackage[]>;
   savePackage(pkg: CustomerPackage): Promise<void>;
   deletePackage(id: string): Promise<void>;
+  countSessionLogs(packageId: string): Promise<SessionLog[]>;
 
   // Session Logs (on-demand by customer or date)
   listSessionLogs(opts?: { customerId?: string; sinceDate?: string }): Promise<SessionLog[]>;

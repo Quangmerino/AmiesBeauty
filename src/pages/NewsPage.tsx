@@ -1,30 +1,35 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Bookmark,
-  ExternalLink,
-  Newspaper,
-  Search,
-  Sparkles,
-} from 'lucide-react';
+import { Bookmark, ExternalLink, Newspaper, Search, Sparkles } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Button, Input, ToggleChip } from '../components/ui/form';
 import type { NewsArticle } from '../types/models';
-import { formatDateVN } from '../utils/format';
+import { formatDateVN, normalizeVietnamese } from '../utils/format';
 
 type NewsFilter = 'all' | 'dermatology' | 'nail' | 'lash' | 'saved';
 
 const BOOKMARKS_KEY = 'amies_news_bookmarks';
 
-const CATEGORY_META: Record<
-  NewsArticle['category'],
-  { label: string; badge: 'rose' | 'warning' | 'success' }
-> = {
+type CategoryMeta = { label: string; badge: 'rose' | 'warning' | 'success' | 'neutral' };
+
+const CATEGORY_META: Record<NewsArticle['category'], CategoryMeta> = {
   dermatology: { label: 'Da liễu & Điều trị', badge: 'success' },
   nail: { label: 'Mẫu Móng (Nail)', badge: 'rose' },
   lash: { label: 'Mẫu Mi (Lash)', badge: 'warning' },
 };
+
+const FALLBACK_META: CategoryMeta = { label: 'Tin tức khác', badge: 'neutral' };
+
+function getCategoryMeta(category: string | undefined): CategoryMeta {
+  return (category && CATEGORY_META[category as NewsArticle['category']]) || FALLBACK_META;
+}
+
+function formatPublished(value: unknown): string {
+  if (typeof value !== 'string' || value.length < 10) return '';
+  return formatDateVN(value.slice(0, 10));
+}
 
 export function NewsPage() {
   const [articles, setArticles] = useState<NewsArticle[]>([]);
@@ -35,7 +40,8 @@ export function NewsPage() {
   const [bookmarks, setBookmarks] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(BOOKMARKS_KEY);
-      return raw ? JSON.parse(raw) : [];
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
     } catch {
       return [];
     }
@@ -46,12 +52,17 @@ export function NewsPage() {
     const rawNewsUrl =
       'https://raw.githubusercontent.com/Quangmerino/AmiesBeauty/main/public/data/news.json';
     fetch(rawNewsUrl)
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
       .catch(() => fetch('./data/news.json').then((res) => res.json()))
       .then((data) => {
         if (!active) return;
-        setArticles(Array.isArray(data?.articles) ? data.articles : []);
-        setUpdatedAt(data?.updatedAt || '');
+        const list: NewsArticle[] = Array.isArray(data?.articles)
+          ? data.articles.filter(
+              (a: Partial<NewsArticle> | null) => a && typeof a.id === 'string' && a.title
+            )
+          : [];
+        setArticles(list);
+        setUpdatedAt(typeof data?.updatedAt === 'string' ? data.updatedAt : '');
       })
       .catch(() => {
         if (active) setArticles([]);
@@ -67,28 +78,33 @@ export function NewsPage() {
   const toggleBookmark = (id: string) => {
     setBookmarks((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(next));
+      try {
+        localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(next));
+      } catch {
+        /* bộ nhớ đầy / chế độ riêng tư: vẫn giữ trong phiên */
+      }
       return next;
     });
   };
 
+  /** Chỉ đếm bài đã lưu còn tồn tại trong danh sách tin hiện tại */
+  const savedCount = useMemo(() => {
+    const ids = new Set(articles.map((a) => a.id));
+    return bookmarks.filter((id) => ids.has(id)).length;
+  }, [articles, bookmarks]);
+
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeVietnamese(query);
     return articles.filter((a) => {
       if (filter === 'saved' && !bookmarks.includes(a.id)) return false;
-      if (
-        filter !== 'all' &&
-        filter !== 'saved' &&
-        a.category !== filter
-      ) {
+      if (filter !== 'all' && filter !== 'saved' && a.category !== filter) {
         return false;
       }
       if (q) {
-        return (
-          a.title.toLowerCase().includes(q) ||
-          a.summary.toLowerCase().includes(q) ||
-          a.sourceName.toLowerCase().includes(q)
+        const haystack = normalizeVietnamese(
+          [a.title, a.summary, a.sourceName].filter(Boolean).join(' ')
         );
+        return haystack.includes(q);
       }
       return true;
     });
@@ -99,47 +115,35 @@ export function NewsPage() {
     { key: 'dermatology', label: 'Bệnh lý & Da' },
     { key: 'nail', label: 'Nail Trend' },
     { key: 'lash', label: 'Mi (Lash)' },
-    { key: 'saved', label: `Đã lưu (${bookmarks.length})` },
+    { key: 'saved', label: loading ? 'Đã lưu' : `Đã lưu (${savedCount})` },
   ];
+
+  const updatedLabel = formatPublished(updatedAt);
 
   return (
     <MobileShell
       title="Tin tức chuyên ngành"
-      subtitle={
-        updatedAt
-          ? `Cập nhật: ${formatDateVN(updatedAt.slice(0, 10))}`
-          : 'Da liễu, Nail & Mi Trend'
-      }
+      subtitle={updatedLabel ? `Cập nhật: ${updatedLabel}` : 'Da liễu, Nail & Mi Trend'}
     >
-      <div className="relative">
-        <Search className="w-4 h-4 text-spa-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Tìm kiến thức da liễu, mẫu nail, mi..."
-          className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-white border border-spa-border text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
-        />
-      </div>
+      <Input
+        type="search"
+        leftIcon={<Search className="w-4 h-4" />}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Tìm kiến thức da liễu, mẫu nail, mi..."
+        aria-label="Tìm bài viết"
+      />
 
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+      <div className="flex flex-wrap items-center gap-2">
         {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setFilter(t.key)}
-            className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-              filter === t.key
-                ? 'bg-spa-rose text-white border-spa-rose-deep'
-                : 'bg-white text-spa-muted border-spa-border'
-            }`}
-          >
+          <ToggleChip key={t.key} active={filter === t.key} onClick={() => setFilter(t.key)}>
             {t.label}
-          </button>
+          </ToggleChip>
         ))}
       </div>
 
       {loading ? (
-        <div className="space-y-3">
+        <div className="space-y-3" aria-busy="true">
           {[1, 2, 3].map((i) => (
             <div
               key={i}
@@ -150,14 +154,19 @@ export function NewsPage() {
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Newspaper className="w-6 h-6" />}
-          title="Chưa có bài viết phù hợp"
-          description="Thử chọn chuyên mục khác hoặc xóa từ khóa tìm kiếm."
+          title={articles.length === 0 ? 'Chưa tải được tin tức' : 'Chưa có bài viết phù hợp'}
+          description={
+            articles.length === 0
+              ? 'Kiểm tra kết nối mạng rồi mở lại trang này.'
+              : 'Thử chọn chuyên mục khác hoặc xóa từ khóa tìm kiếm.'
+          }
         />
       ) : (
         <div className="space-y-3">
           {filtered.map((article) => {
-            const meta = CATEGORY_META[article.category];
+            const meta = getCategoryMeta(article.category);
             const isSaved = bookmarks.includes(article.id);
+            const published = formatPublished(article.publishedAt);
 
             return (
               <Card key={article.id} className="space-y-2.5">
@@ -175,45 +184,44 @@ export function NewsPage() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <Badge variant={meta.badge}>{meta.label}</Badge>
-                  <span className="text-[11px] text-spa-muted">
-                    {article.sourceName} • {formatDateVN(article.publishedAt.slice(0, 10))}
+                  <span className="text-xs text-spa-muted min-w-0 truncate">
+                    {[article.sourceName, published].filter(Boolean).join(' • ')}
                   </span>
                 </div>
 
-                <h3 className="text-sm font-bold text-spa-plum leading-snug">
+                <h3 className="text-sm font-bold text-spa-plum leading-snug break-words">
                   {article.title}
                 </h3>
-                <p className="text-xs text-spa-muted line-clamp-2 leading-relaxed">
-                  {article.summary}
-                </p>
+                {article.summary && (
+                  <p className="text-xs text-spa-muted line-clamp-2 leading-relaxed">
+                    {article.summary}
+                  </p>
+                )}
 
-                <div className="flex items-center justify-between pt-2 border-t border-spa-border/70">
-                  <button
-                    type="button"
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-spa-border/70">
+                  <Button
+                    size="sm"
+                    variant={isSaved ? 'soft' : 'outline'}
+                    aria-pressed={isSaved}
+                    leftIcon={<Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />}
                     onClick={() => toggleBookmark(article.id)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-                      isSaved
-                        ? 'bg-spa-rose-soft text-spa-rose-deep border-spa-rose/40'
-                        : 'bg-white text-spa-muted border-spa-border'
-                    }`}
                   >
-                    <Bookmark
-                      className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`}
-                    />
-                    <span>{isSaved ? 'Đã lưu' : 'Lưu bài'}</span>
-                  </button>
+                    {isSaved ? 'Đã lưu' : 'Lưu bài'}
+                  </Button>
 
-                  <a
-                    href={article.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-spa-cream border border-spa-border text-xs font-semibold text-spa-plum hover:bg-spa-rose-soft"
-                  >
-                    <span>Đọc bài gốc</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                  {article.url && (
+                    <a
+                      href={article.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-white border border-spa-border text-xs font-semibold text-spa-plum hover:bg-spa-cream whitespace-nowrap"
+                    >
+                      <span>Đọc bài gốc</span>
+                      <ExternalLink className="w-4 h-4" />
+                    </a>
+                  )}
                 </div>
               </Card>
             );

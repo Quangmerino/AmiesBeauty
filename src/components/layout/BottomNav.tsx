@@ -8,11 +8,10 @@ import {
   Settings,
 } from 'lucide-react';
 import { useApp } from '../../store/AppContext';
-import { diffDaysFromToday, todayISO } from '../../utils/format';
+import { countDueToday } from '../../services/reminderService';
 
 export function BottomNav() {
-  const { appointments, customers, packages } = useApp();
-  const today = todayISO();
+  const { appointments, customers, packages, today } = useApp();
 
   const todayAppointmentsCount = useMemo(
     () =>
@@ -20,18 +19,11 @@ export function BottomNav() {
     [appointments, today]
   );
 
-  const dueRemindersCount = useMemo(() => {
-    const custIds = new Set(customers.map((c) => c.id));
-    return packages.filter(
-      (p) =>
-        custIds.has(p.customerId) &&
-        p.status === 'active' &&
-        p.nextDueDate &&
-        p.totalSessions > p.usedSessions &&
-        p.lastRemindedAt !== today &&
-        diffDaysFromToday(p.nextDueDate) <= 0
-    ).length;
-  }, [customers, packages, today]);
+  // L20: dùng chung bộ đếm với tiêu đề Dashboard
+  const dueRemindersCount = useMemo(
+    () => countDueToday(customers, packages, today),
+    [customers, packages, today]
+  );
 
   const navItems = [
     { to: '/', label: 'Tổng quan', icon: LayoutDashboard, end: true, badge: dueRemindersCount },
@@ -51,8 +43,9 @@ export function BottomNav() {
               key={item.to}
               to={item.to}
               end={item.end}
+              aria-label={item.badge > 0 ? `${item.label} (${item.badge})` : item.label}
               className={({ isActive }) =>
-                `relative flex flex-col items-center justify-center py-2 px-0.5 text-[10px] font-medium transition-colors ${
+                `relative flex flex-col items-center justify-center min-h-[56px] py-1.5 px-0.5 text-[11px] font-medium transition-colors ${
                   isActive
                     ? 'text-spa-rose-deep'
                     : 'text-spa-muted hover:text-spa-plum'
@@ -68,7 +61,7 @@ export function BottomNav() {
                   >
                     <Icon className="w-5 h-5" />
                     {item.badge > 0 && (
-                      <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-spa-rose-deep text-white text-[9px] font-bold flex items-center justify-center shadow-sm">
+                      <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-spa-rose-deep text-white text-[11px] leading-none font-bold flex items-center justify-center shadow-sm">
                         {item.badge > 9 ? '9+' : item.badge}
                       </span>
                     )}

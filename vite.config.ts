@@ -48,9 +48,12 @@ export default defineConfig({
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
+        // Tin tức thay đổi hằng ngày → không precache, chỉ cache runtime NetworkFirst
+        globIgnores: ['**/data/news.json'],
         runtimeCaching: [
           {
-            urlPattern: /\/data\/news\.json$/,
+            // Khớp cả bản local (./data/news.json) lẫn raw.githubusercontent.com
+            urlPattern: ({ url }) => url.pathname.endsWith('/data/news.json'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'amies-news-cache',

@@ -1,15 +1,21 @@
-import {
-  buildAppointmentAlarmTitle,
-  formatDateVN,
-  subtractMinutesFromTime,
-} from '../utils/format';
+import { buildAppointmentAlarmTitle, formatDateVN, getAlarmInfo } from '../utils/format';
 
 export const IPHONE_SHORTCUT_NAME = 'AmiesAlarm';
 
 export interface IphoneAlarmPayload {
-  alarmTime: string; // HH:mm (trước 15 phút)
-  label: string;     // VD: "Làm móng cho chị Lan lúc 09:00"
-  dateVN: string;    // dd/MM/yyyy
+  alarmTime: string; // HH:mm (đã trừ thời gian báo trước, xét qua nửa đêm)
+  alarmDate: string; // YYYY-MM-DD ngày báo thức thực sự kêu
+  label: string; // VD: "Làm móng cho chị Lan lúc 09:00"
+  dateVN: string; // dd/MM/yyyy (ngày hẹn)
+  /** Báo thức rơi vào ngày hôm trước lịch hẹn (VD: hẹn 00:10 → 23:55 hôm trước) */
+  isPreviousDay: boolean;
+  /** Giờ báo thức đã qua */
+  isPast: boolean;
+  /**
+   * Phím tắt Báo thức iOS chỉ đặt theo GIỜ (không có ngày) → chỉ đúng khi báo thức
+   * sẽ kêu trong 24 giờ tới. Ngoài khoảng này phải dùng Lịch iPhone (.ics).
+   */
+  canUseClockAlarm: boolean;
   shortcutUrl: string;
 }
 
@@ -22,7 +28,7 @@ export function buildIphoneAlarmPayload(params: {
   leadMinutes?: number;
 }): IphoneAlarmPayload {
   const lead = params.leadMinutes ?? 15;
-  const alarmTime = subtractMinutesFromTime(params.time, lead);
+  const info = getAlarmInfo(params.date, params.time, lead);
   const label = buildAppointmentAlarmTitle({
     serviceName: params.serviceName,
     customerName: params.customerName,
@@ -30,25 +36,30 @@ export function buildIphoneAlarmPayload(params: {
     fallbackTitle: params.fallbackTitle,
   });
   const dateVN = formatDateVN(params.date);
-  // Định dạng text truyền vào Apple Shortcuts: "HH:mm|Tiêu đề báo thức"
-  const rawInput = `${alarmTime}|${label}`;
+  // Định dạng text truyền vào Apple Shortcuts (giữ tương thích phím tắt đã cài): "HH:mm|Tiêu đề"
+  const rawInput = `${info.alarmTime}|${label.replace(/\|/g, '/')}`;
   const shortcutUrl = `shortcuts://run-shortcut?name=${encodeURIComponent(
     IPHONE_SHORTCUT_NAME
   )}&input=text&text=${encodeURIComponent(rawInput)}`;
 
-  return { alarmTime, label, dateVN, shortcutUrl };
+  return {
+    alarmTime: info.alarmTime,
+    alarmDate: info.alarmDate,
+    label,
+    dateVN,
+    isPreviousDay: info.isPreviousDay,
+    isPast: info.isPast,
+    canUseClockAlarm: info.canUseClockAlarm,
+    shortcutUrl,
+  };
 }
 
-export async function triggerIphoneAlarm(payload: IphoneAlarmPayload): Promise<boolean> {
-  let copied = false;
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(`${payload.alarmTime} - ${payload.label}`);
-      copied = true;
-    }
-  } catch {
-    copied = false;
-  }
+/**
+ * Mở phím tắt Báo thức iPhone. Trả về false nếu báo thức không hợp lệ
+ * (đã qua / quá 24 giờ) — khi đó UI phải hướng sang Lịch iPhone.
+ */
+export function triggerIphoneAlarm(payload: IphoneAlarmPayload): boolean {
+  if (!payload.canUseClockAlarm) return false;
   window.location.href = payload.shortcutUrl;
-  return copied;
+  return true;
 }

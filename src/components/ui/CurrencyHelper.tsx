@@ -1,4 +1,5 @@
 import { formatVND } from '../../utils/format';
+import { Button } from './form';
 
 interface QuickAmountOption {
   label: string;
@@ -9,25 +10,30 @@ interface CurrencyHelperProps {
   amount: number;
   presets?: QuickAmountOption[];
   onSelect?: (value: number) => void;
+  /** Hiện dòng "= 1.500.000 ₫". Tắt khi đã dùng MoneyInput (ô nhập đã tự định dạng). */
+  showAmount?: boolean;
 }
 
-export function CurrencyHelper({ amount, presets, onSelect }: CurrencyHelperProps) {
+/** Dòng hiển thị số tiền bằng chữ số + các nút chọn nhanh (36px) dùng kèm MoneyInput */
+export function CurrencyHelper({ amount, presets, onSelect, showAmount = true }: CurrencyHelperProps) {
+  const hasPresets = Boolean(presets && presets.length > 0 && onSelect);
+  if (!showAmount && !hasPresets) return null;
   return (
-    <div className="mt-1 space-y-1.5">
-      <p className="text-[11px] font-semibold text-spa-rose-deep">
-        = {formatVND(amount || 0)}
-      </p>
-      {presets && presets.length > 0 && onSelect && (
-        <div className="flex flex-wrap gap-1">
-          {presets.map((p) => (
-            <button
+    <div className="space-y-1.5">
+      {showAmount && (
+        <p className="text-xs font-semibold text-spa-rose-deep">= {formatVND(amount || 0)}</p>
+      )}
+      {hasPresets && (
+        <div className="flex flex-wrap gap-2">
+          {presets!.map((p) => (
+            <Button
               key={p.label}
-              type="button"
-              onClick={() => onSelect(p.value)}
-              className="px-2 py-0.5 rounded-lg bg-spa-cream border border-spa-border text-[11px] font-semibold text-spa-plum hover:border-spa-rose"
+              size="sm"
+              variant={amount === p.value && p.value > 0 ? 'soft' : 'outline'}
+              onClick={() => onSelect!(p.value)}
             >
               {p.label}
-            </button>
+            </Button>
           ))}
         </div>
       )}

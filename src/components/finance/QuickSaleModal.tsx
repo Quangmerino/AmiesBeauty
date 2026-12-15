@@ -1,8 +1,19 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Modal } from '../ui/Modal';
-import { CurrencyHelper } from '../ui/CurrencyHelper';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Modal, ModalActions } from '../ui/Modal';
 import { FormErrorBanner } from '../ui/FormErrorBanner';
+import { DatePickerField } from '../ui/DateTimePicker';
+import {
+  Button,
+  Field,
+  FieldRow,
+  Input,
+  MoneyInput,
+  Segmented,
+  Select,
+  ToggleChip,
+} from '../ui/form';
 import { useToast } from '../ui/Toast';
+import { useApp } from '../../store/AppContext';
 import type {
   Customer,
   PaymentType,
@@ -10,8 +21,10 @@ import type {
   SpaProduct,
   Technician,
 } from '../../types/models';
-import { todayISO } from '../../utils/format';
+import { formatVND, normalizeVietnamese } from '../../utils/format';
 import { getFriendlyErrorMessage } from '../../utils/errors';
+
+type SaleType = 'single_service' | 'product';
 
 interface QuickSaleModalProps {
   open: boolean;
@@ -33,6 +46,15 @@ interface QuickSaleModalProps {
   }) => Promise<void>;
 }
 
+const AMOUNT_PRESETS = [
+  { label: '200k', value: 200_000 },
+  { label: '350k', value: 350_000 },
+  { label: '500k', value: 500_000 },
+  { label: '1tr', value: 1_000_000 },
+];
+
+const MIN_AMOUNT = 1_000;
+
 export function QuickSaleModal({
   open,
   onClose,
@@ -43,12 +65,23 @@ export function QuickSaleModal({
   onSave,
 }: QuickSaleModalProps) {
   const { showToast } = useToast();
-  const [type, setType] = useState<'single_service' | 'product'>('single_service');
+  const { today } = useApp();
+  const ids = {
+    item: useId(),
+    amount: useId(),
+    customer: useId(),
+    tech: useId(),
+    note: useId(),
+  };
+
+  const [type, setType] = useState<SaleType>('single_service');
   const [formError, setFormError] = useState('');
   const [itemName, setItemName] = useState('');
-  const [amount, setAmount] = useState(300000);
+  const [amount, setAmount] = useState(0);
+  /** Người dùng đã tự sửa số tiền → không tự điền giá đè lên nữa */
+  const [amountTouched, setAmountTouched] = useState(false);
   const [method, setMethod] = useState<'cash' | 'transfer'>('transfer');
-  const [paidAt, setPaidAt] = useState(todayISO());
+  const [paidAt, setPaidAt] = useState(today);
   const [customerId, setCustomerId] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [technicianName, setTechnicianName] = useState('');
@@ -61,63 +94,90 @@ export function QuickSaleModal({
     if (!open) return;
     setType('single_service');
     setItemName('');
-    setAmount(300000);
+    setAmount(0);
+    setAmountTouched(false);
     setMethod('transfer');
-    setPaidAt(todayISO());
+    setPaidAt(today);
     setCustomerId('');
     setCustomerName('');
     setTechnicianName(activeTechs[0]?.name || '');
     setNote('');
     setFormError('');
+    // Chỉ reset khi mở modal
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const handlePickCustomer = (id: string) => {
     setCustomerId(id);
     const found = customers.find((c) => c.id === id);
-    if (found) setCustomerName(found.fullName);
+    // Chọn lại "Khách lẻ" phải xóa tên khách cũ (L23)
+    setCustomerName(found?.fullName ?? '');
   };
 
-  const handlePickItem = (name: string) => {
-    setItemName(name);
+  const handleChangeType = (next: SaleType) => {
+    if (next === type) return;
+    setType(next);
+    setItemName('');
+    setAmount(0);
+    setAmountTouched(false);
+    setFormError('');
+  };
+
+  const findSuggestedPrice = (name: string): number | null => {
+    const key = normalizeVietnamese(name);
+    if (!key) return null;
     if (type === 'single_service') {
-      const tpl = services.find((s) => s.name === name);
+      const tpl = services.find((s) => normalizeVietnamese(s.name) === key);
       if (tpl && tpl.defaultPrice > 0) {
-        const singlePrice =
-          tpl.defaultSessions > 1
-            ? Math.round(tpl.defaultPrice / tpl.defaultSessions)
-            : tpl.defaultPrice;
-        setAmount(singlePrice);
+        return tpl.defaultSessions > 1
+          ? Math.round(tpl.defaultPrice / tpl.defaultSessions)
+          : tpl.defaultPrice;
       }
-    } else {
-      const prod = products.find((p) => p.name === name);
-      if (prod && prod.price > 0) {
-        setAmount(prod.price);
-      }
+      return null;
     }
+    const prod = products.find((p) => normalizeVietnamese(p.name) === key);
+    return prod && prod.price > 0 ? prod.price : null;
+  };
+
+  const handleItemChange = (name: string) => {
+    setItemName(name);
+    if (amountTouched) return;
+    const price = findSuggestedPrice(name);
+    if (price !== null) setAmount(price);
+  };
+
+  const handleAmountChange = (value: number) => {
+    setAmount(value);
+    setAmountTouched(true);
+  };
+
+  const fail = (msg: string) => {
+    setFormError(msg);
+    showToast(msg, 'error');
   };
 
   const handleSubmit = async (e?: FormEvent) => {
     if (e) e.preventDefault();
+    if (saving) return;
     setFormError('');
     if (!itemName.trim()) {
-      const msg =
+      fail(
         type === 'single_service'
           ? 'Vui lòng nhập tên dịch vụ lẻ.'
-          : 'Vui lòng nhập hoặc chọn tên sản phẩm.';
-      setFormError(msg);
-      showToast(msg, 'error');
+          : 'Vui lòng nhập hoặc chọn tên sản phẩm.'
+      );
       return;
     }
-    if (!amount || amount <= 0) {
-      const msg = 'Vui lòng nhập số tiền lớn hơn 0.';
-      setFormError(msg);
-      showToast(msg, 'error');
+    if (!Number.isInteger(amount) || amount < MIN_AMOUNT) {
+      fail(`Số tiền phải là số nguyên từ ${formatVND(MIN_AMOUNT)} trở lên.`);
       return;
     }
     if (!paidAt) {
-      const msg = 'Vui lòng chọn ngày thu tiền.';
-      setFormError(msg);
-      showToast(msg, 'error');
+      fail('Vui lòng chọn ngày thu tiền.');
+      return;
+    }
+    if (paidAt > today) {
+      fail('Ngày thu không được ở tương lai.');
       return;
     }
     setSaving(true);
@@ -135,79 +195,63 @@ export function QuickSaleModal({
       });
       onClose();
     } catch (err) {
-      const msg = getFriendlyErrorMessage(err);
-      setFormError(msg);
-      showToast(msg, 'error');
+      fail(getFriendlyErrorMessage(err));
     } finally {
       setSaving(false);
     }
   };
 
+  const dirty = Boolean(itemName.trim() || note.trim() || amountTouched);
+
   return (
     <Modal
       open={open}
       onClose={onClose}
+      busy={saving}
+      confirmCloseMessage={dirty && !saving ? 'Bỏ phiếu thu đang nhập?' : undefined}
       title="Thu nhanh (Dịch vụ lẻ / Mỹ phẩm)"
       footer={
         <div className="space-y-2">
           <FormErrorBanner message={formError} />
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-            >
+          <ModalActions>
+            <Button variant="outline" onClick={onClose} disabled={saving}>
               Hủy
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSubmit()}
-              disabled={saving}
-              className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow-soft disabled:opacity-60"
-            >
-              {saving ? 'Đang lưu...' : 'Ghi nhận thu tiền'}
-            </button>
-          </div>
+            </Button>
+            <Button variant="success" onClick={() => handleSubmit()} loading={saving}>
+              {saving ? 'Đang lưu...' : 'Ghi nhận thu'}
+            </Button>
+          </ModalActions>
         </div>
       }
     >
-      <form id="quick-sale-form" noValidate onSubmit={handleSubmit} className="space-y-3.5">
-        <div className="grid grid-cols-2 gap-2">
-          {[
-            { key: 'single_service', label: 'Dịch vụ làm lẻ' },
-            { key: 'product', label: 'Bán mỹ phẩm' },
-          ].map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              onClick={() => setType(opt.key as 'single_service' | 'product')}
-              className={`py-2.5 rounded-xl text-xs font-semibold border transition-colors ${
-                type === opt.key
-                  ? 'bg-spa-rose text-white border-spa-rose-deep'
-                  : 'bg-white text-spa-muted border-spa-border'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+      <form id="quick-sale-form" noValidate onSubmit={handleSubmit} className="space-y-4">
+        <Segmented<SaleType>
+          ariaLabel="Loại khoản thu"
+          value={type}
+          onChange={handleChangeType}
+          options={[
+            { value: 'single_service', label: 'Dịch vụ làm lẻ' },
+            { value: 'product', label: 'Bán mỹ phẩm' },
+          ]}
+        />
 
-        <div>
-          <label className="block text-xs font-semibold text-spa-plum mb-1">
-            {type === 'single_service' ? 'Tên dịch vụ lẻ' : 'Tên sản phẩm / mỹ phẩm'}{' '}
-            <span className="text-red-500">*</span>
-          </label>
-          <input
-            required
+        <Field
+          label={type === 'single_service' ? 'Tên dịch vụ lẻ' : 'Tên sản phẩm / mỹ phẩm'}
+          htmlFor={ids.item}
+          required
+          hint="Gõ đúng tên trong danh mục để tự điền giá."
+        >
+          <Input
+            id={ids.item}
             list={type === 'single_service' ? 'amies-quick-services' : 'amies-quick-products'}
             value={itemName}
-            onChange={(e) => handlePickItem(e.target.value)}
+            onChange={(e) => handleItemChange(e.target.value)}
             placeholder={
               type === 'single_service'
                 ? 'VD: Lấy nhân mụn lẻ, Gội đầu dưỡng sinh...'
                 : 'Chọn từ danh mục hoặc nhập tên mỹ phẩm...'
             }
-            className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm"
+            autoComplete="off"
           />
           {type === 'single_service' ? (
             <datalist id="amies-quick-services">
@@ -222,72 +266,60 @@ export function QuickSaleModal({
               ))}
             </datalist>
           )}
-        </div>
+        </Field>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              Số tiền (VNĐ) <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="number"
-              required
-              min={1000}
-              step={10000}
-              value={amount}
-              onChange={(e) => setAmount(Number(e.target.value))}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-spa-border text-sm font-semibold"
-            />
-            <CurrencyHelper
-              amount={amount}
-              presets={[
-                { label: '200k', value: 200000 },
-                { label: '350k', value: 350000 },
-                { label: '500k', value: 500000 },
-              ]}
-              onSelect={setAmount}
-            />
+        <Field
+          label="Số tiền (VNĐ)"
+          htmlFor={ids.amount}
+          required
+          hint={amount > 0 ? `= ${formatVND(amount)}` : 'Tối thiểu 1.000đ'}
+        >
+          <MoneyInput
+            id={ids.amount}
+            value={amount}
+            onValueChange={handleAmountChange}
+            className="font-semibold"
+          />
+          <div className="flex flex-wrap gap-2 pt-1">
+            {AMOUNT_PRESETS.map((p) => (
+              <ToggleChip
+                key={p.value}
+                active={amount === p.value}
+                onClick={() => handleAmountChange(p.value)}
+              >
+                {p.label}
+              </ToggleChip>
+            ))}
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              Ngày thu
-            </label>
-            <input
-              type="date"
-              required
-              value={paidAt}
-              onChange={(e) => setPaidAt(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-spa-border text-sm"
-            />
-          </div>
-        </div>
+        </Field>
 
-        <div className="grid grid-cols-2 gap-2">
-          {(['transfer', 'cash'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setMethod(m)}
-              className={`py-2 rounded-xl text-xs font-semibold border transition-colors ${
-                method === m
-                  ? 'bg-emerald-50 border-emerald-500 text-emerald-700'
-                  : 'bg-white border-spa-border text-spa-muted'
-              }`}
-            >
-              {m === 'transfer' ? 'Chuyển khoản' : 'Tiền mặt'}
-            </button>
-          ))}
-        </div>
+        <DatePickerField
+          label="Ngày thu"
+          required
+          mode="past"
+          max={today}
+          value={paidAt}
+          onChange={setPaidAt}
+        />
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              Khách hàng (tùy chọn)
-            </label>
-            <select
+        <Field label="Phương thức">
+          <Segmented<'cash' | 'transfer'>
+            ariaLabel="Phương thức thanh toán"
+            value={method}
+            onChange={setMethod}
+            options={[
+              { value: 'transfer', label: 'Chuyển khoản' },
+              { value: 'cash', label: 'Tiền mặt' },
+            ]}
+          />
+        </Field>
+
+        <FieldRow>
+          <Field label="Khách hàng (tùy chọn)" htmlFor={ids.customer}>
+            <Select
+              id={ids.customer}
               value={customerId}
               onChange={(e) => handlePickCustomer(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-spa-border text-xs bg-white"
             >
               <option value="">-- Khách lẻ --</option>
               {customers.map((c) => (
@@ -295,17 +327,14 @@ export function QuickSaleModal({
                   {c.fullName}
                 </option>
               ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              KTV / Người bán
-            </label>
+            </Select>
+          </Field>
+          <Field label="KTV / Người bán" htmlFor={ids.tech}>
             {activeTechs.length > 0 ? (
-              <select
+              <Select
+                id={ids.tech}
                 value={technicianName}
                 onChange={(e) => setTechnicianName(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-spa-border text-xs bg-white"
               >
                 <option value="">-- Chọn KTV --</option>
                 {activeTechs.map((t) => (
@@ -313,27 +342,26 @@ export function QuickSaleModal({
                     {t.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : (
-              <input
+              <Input
+                id={ids.tech}
                 value={technicianName}
                 onChange={(e) => setTechnicianName(e.target.value)}
                 placeholder="VD: KTV Lan"
-                className="w-full px-3 py-2.5 rounded-xl border border-spa-border text-xs"
               />
             )}
-          </div>
-        </div>
+          </Field>
+        </FieldRow>
 
-        <div>
-          <label className="block text-xs font-semibold text-spa-plum mb-1">Ghi chú</label>
-          <input
+        <Field label="Ghi chú" htmlFor={ids.note}>
+          <Input
+            id={ids.note}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Ghi chú thêm..."
-            className="w-full px-3.5 py-2 rounded-xl border border-spa-border text-sm"
           />
-        </div>
+        </Field>
       </form>
     </Modal>
   );

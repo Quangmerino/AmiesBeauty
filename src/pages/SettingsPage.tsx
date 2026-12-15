@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Download,
@@ -12,14 +12,18 @@ import {
   Newspaper,
   ChevronRight,
   Globe,
+  RefreshCw,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
+import { Button, Field, FieldRow, IconButton, Input, MoneyInput } from '../components/ui/form';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
 import type { ExportDataPayload, Technician } from '../types/models';
-import { formatVND, generateId } from '../utils/format';
+import { formatVND, generateId, isValidVNPhone, normalizeVietnamese } from '../utils/format';
 import { getFriendlyErrorMessage } from '../utils/errors';
 
 export function SettingsPage() {
@@ -31,37 +35,80 @@ export function SettingsPage() {
     exportData,
     importData,
     logout,
+    today,
   } = useApp();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const ids = {
+    spaName: useId(),
+    spaPhone: useId(),
+    spaZalo: useId(),
+    spaAddress: useId(),
+    techName: useId(),
+    techRole: useId(),
+    techCommission: useId(),
+  };
 
   const [spaName, setSpaName] = useState(settings.spaName);
   const [spaPhone, setSpaPhone] = useState(settings.spaPhone);
   const [spaZaloPhone, setSpaZaloPhone] = useState(settings.spaZaloPhone);
   const [spaAddress, setSpaAddress] = useState(settings.spaAddress || '');
+  /** Form thông tin Spa đang được sửa → không ghi đè khi settings đổi do thao tác khác (L24) */
+  const [infoDirty, setInfoDirty] = useState(false);
+  const [infoError, setInfoError] = useState('');
+  const [savingInfo, setSavingInfo] = useState(false);
 
   useEffect(() => {
+    if (infoDirty) return;
     setSpaName(settings.spaName);
     setSpaPhone(settings.spaPhone);
     setSpaZaloPhone(settings.spaZaloPhone);
     setSpaAddress(settings.spaAddress || '');
-  }, [settings]);
+  }, [settings.spaName, settings.spaPhone, settings.spaZaloPhone, settings.spaAddress, infoDirty]);
+
+  const editInfo = (setter: (v: string) => void) => (value: string) => {
+    setter(value);
+    setInfoDirty(true);
+    setInfoError('');
+  };
 
   const [techName, setTechName] = useState('');
   const [techRole, setTechRole] = useState('KTV Chăm sóc da');
   const [techCommission, setTechCommission] = useState(50000);
+  const [techBusyId, setTechBusyId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const technicians = settings.technicians || [];
   const publishedServicesCount = services.filter((s) => s.isPublished).length;
   const publishedProductsCount = products.filter((p) => p.isPublished).length;
 
-  const handleSaveSettings = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSaveSettings = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (savingInfo) return;
+    setInfoError('');
     if (!spaName.trim()) {
-      showToast('Vui lòng nhập tên Spa.', 'error');
+      const msg = 'Vui lòng nhập tên Spa.';
+      setInfoError(msg);
+      showToast(msg, 'error');
       return;
     }
+    if (spaPhone.trim() && !isValidVNPhone(spaPhone)) {
+      const msg = 'SĐT Hotline chưa đúng (10 số, bắt đầu bằng 0).';
+      setInfoError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (spaZaloPhone.trim() && !isValidVNPhone(spaZaloPhone)) {
+      const msg = 'SĐT Zalo chưa đúng (10 số, bắt đầu bằng 0).';
+      setInfoError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    setSavingInfo(true);
     try {
       await saveSettings({
         ...settings,
@@ -70,22 +117,39 @@ export function SettingsPage() {
         spaZaloPhone: spaZaloPhone.trim() || spaPhone.trim(),
         spaAddress: spaAddress.trim() || undefined,
       });
-      showToast('Đã lưu thông tin Spa thành công');
+      setInfoDirty(false);
+      showToast('Đã lưu thông tin Spa thành công', 'success');
     } catch (err) {
-      showToast(getFriendlyErrorMessage(err), 'error');
+      const msg = getFriendlyErrorMessage(err);
+      setInfoError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSavingInfo(false);
     }
   };
 
-  const handleAddTechnician = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!techName.trim()) {
+  const handleResetInfo = () => {
+    setInfoDirty(false);
+    setInfoError('');
+  };
+
+  const handleAddTechnician = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (techBusyId) return;
+    const name = techName.trim();
+    if (!name) {
       showToast('Vui lòng nhập tên Kỹ thuật viên.', 'error');
       return;
     }
+    if (technicians.some((t) => normalizeVietnamese(t.name) === normalizeVietnamese(name))) {
+      showToast(`Đã có KTV tên "${name}". Hãy đặt tên khác để thống kê không bị gộp.`, 'error');
+      return;
+    }
+    setTechBusyId('__new__');
     try {
       const nextTech: Technician = {
         id: generateId('tech'),
-        name: techName.trim(),
+        name,
         role: techRole.trim() || undefined,
         commissionPerSession: Math.max(0, techCommission),
         active: true,
@@ -95,65 +159,160 @@ export function SettingsPage() {
         technicians: [...technicians, nextTech],
       });
       setTechName('');
-      showToast(`Đã thêm KTV ${nextTech.name}`);
+      showToast(`Đã thêm KTV ${nextTech.name}`, 'success');
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setTechBusyId(null);
     }
   };
 
-  const handleToggleTechnician = async (id: string) => {
+  const handleToggleTechnician = async (tech: Technician) => {
+    if (techBusyId) return;
+    setTechBusyId(tech.id);
     try {
       const next = technicians.map((t) =>
-        t.id === id ? { ...t, active: !t.active } : t
+        t.id === tech.id ? { ...t, active: !t.active } : t
       );
       await saveSettings({ ...settings, technicians: next });
-      showToast('Đã cập nhật trạng thái KTV');
+      showToast(
+        tech.active ? `Đã ẩn KTV ${tech.name}` : `Đã bật lại KTV ${tech.name}`,
+        'success'
+      );
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setTechBusyId(null);
     }
   };
 
-  const handleDeleteTechnician = async (id: string) => {
+  const handleDeleteTechnician = async (tech: Technician) => {
+    if (techBusyId) return;
+    const ok = window.confirm(
+      `Xóa hẳn KTV "${tech.name}"?\n\n` +
+        'Lịch sử buổi làm/phiếu thu vẫn giữ tên KTV, nhưng ở báo cáo sẽ hiện "Không còn trong danh sách" ' +
+        'và tiền tour của KTV này tính 0đ do mất mức tour.\n\n' +
+        'Nên dùng nút "Ẩn" nếu KTV chỉ nghỉ làm. Vẫn xóa?'
+    );
+    if (!ok) return;
+    setTechBusyId(tech.id);
     try {
-      const next = technicians.filter((t) => t.id !== id);
+      const next = technicians.filter((t) => t.id !== tech.id);
       await saveSettings({ ...settings, technicians: next });
-      showToast('Đã xóa KTV', 'info');
+      showToast(`Đã xóa KTV ${tech.name}`, 'success');
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setTechBusyId(null);
     }
   };
 
   const handleExport = async () => {
-    const data = await exportData();
-    const blob = new Blob([JSON.stringify(data, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `amies-spa-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast('Đã tải xuống file sao lưu .json');
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const data = await exportData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `amies-spa-backup-${today}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      // Hoãn thu hồi URL để Safari/iOS kịp tải file
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      showToast('Đã tải xuống file sao lưu .json', 'success');
+    } catch (err) {
+      showToast(`Sao lưu thất bại: ${getFriendlyErrorMessage(err)}`, 'error');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleImport = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    const resetInput = () => {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    };
     if (!file) return;
+    const ok = window.confirm(
+      `Khôi phục từ file "${file.name}"?\n\n` +
+        'Khôi phục sẽ ghi đè dữ liệu trùng ID (khách, gói, phiếu thu, cài đặt...) bằng dữ liệu trong file. ' +
+        'Nên Sao lưu JSON bản hiện tại trước. Tiếp tục?'
+    );
+    if (!ok) {
+      resetInput();
+      return;
+    }
+    setImporting(true);
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as ExportDataPayload;
-      if (!parsed || !parsed.settings || !Array.isArray(parsed.customers)) {
-        throw new Error('Invalid backup format');
+      let parsed: ExportDataPayload;
+      try {
+        parsed = JSON.parse(text) as ExportDataPayload;
+      } catch {
+        throw new Error('File không phải định dạng JSON hợp lệ.');
+      }
+      if (!parsed || typeof parsed !== 'object' || !parsed.settings || !Array.isArray(parsed.customers)) {
+        throw new Error('File không đúng cấu trúc sao lưu của Amies Spa (thiếu settings/customers).');
       }
       await importData(parsed);
-      showToast('Khôi phục dữ liệu thành công');
-    } catch {
-      showToast('File sao lưu không hợp lệ', 'error');
+      // Cho phép form thông tin Spa nhận dữ liệu mới vừa khôi phục
+      setInfoDirty(false);
+      showToast('Khôi phục dữ liệu thành công', 'success');
+    } catch (err) {
+      showToast(`Khôi phục thất bại: ${getFriendlyErrorMessage(err)}`, 'error');
     } finally {
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      setImporting(false);
+      resetInput();
+    }
+  };
+
+  const handleClearCache = async () => {
+    if (clearingCache) return;
+    if (!navigator.onLine) {
+      showToast(
+        'Đang mất mạng — không thể cập nhật lúc này (xóa cache khi offline sẽ làm app không mở được). Hãy thử lại khi có Wi-Fi/4G.',
+        'error'
+      );
+      return;
+    }
+    if (
+      !window.confirm(
+        'Cập nhật phiên bản mới?\nApp sẽ xóa bộ nhớ đệm cũ và tải lại. Dữ liệu trên Cloud không bị ảnh hưởng.'
+      )
+    ) {
+      return;
+    }
+    setClearingCache(true);
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      window.location.reload();
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+      setClearingCache(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    if (!window.confirm('Đăng xuất khỏi cổng quản trị trên thiết bị này?')) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
+      setLoggingOut(false);
     }
   };
 
@@ -169,10 +328,8 @@ export function SettingsPage() {
             <Globe className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-bold text-spa-plum">
-              Dịch vụ & Sản phẩm Website
-            </p>
-            <p className="text-[11px] text-spa-muted truncate">
+            <p className="text-sm font-bold text-spa-plum">Dịch vụ &amp; Sản phẩm Website</p>
+            <p className="text-xs text-spa-muted break-words">
               {services.length} dịch vụ ({publishedServicesCount} hiện web) •{' '}
               {products.length} sản phẩm ({publishedProductsCount} hiện web)
             </p>
@@ -182,18 +339,15 @@ export function SettingsPage() {
       </Card>
 
       {/* Industry News Shortcut */}
-      <Card
-        onClick={() => navigate('/news')}
-        className="flex items-center justify-between gap-3"
-      >
+      <Card onClick={() => navigate('/news')} className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-spa-cream text-spa-rose-deep flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-spa-cream text-spa-rose-deep flex items-center justify-center shrink-0">
             <Newspaper className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <p className="text-sm font-bold text-spa-plum">Tin tức chuyên ngành</p>
-            <p className="text-[11px] text-spa-muted truncate">
-              Kiến thức da liễu, xu hướng Nail & Mi cập nhật hằng ngày
+            <p className="text-xs text-spa-muted break-words">
+              Kiến thức da liễu, xu hướng Nail &amp; Mi cập nhật hằng ngày
             </p>
           </div>
         </div>
@@ -202,70 +356,84 @@ export function SettingsPage() {
 
       {/* Spa Info */}
       <Card>
-        <form onSubmit={handleSaveSettings} className="space-y-3">
-          <div className="flex items-center gap-2">
-            <Store className="w-4 h-4 text-spa-rose" />
-            <h2 className="text-sm font-bold text-spa-plum">Thông tin Spa</h2>
+        <form onSubmit={handleSaveSettings} noValidate className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Store className="w-4 h-4 text-spa-rose shrink-0" />
+              <h2 className="text-sm font-bold text-spa-plum truncate">Thông tin Spa</h2>
+            </div>
+            {infoDirty && <Badge variant="warning">Chưa lưu</Badge>}
           </div>
 
-          <div>
-            <label className="block text-[11px] font-semibold text-spa-muted mb-1">
-              Tên Spa
-            </label>
-            <input
+          <Field label="Tên Spa" htmlFor={ids.spaName} required>
+            <Input
+              id={ids.spaName}
               value={spaName}
-              onChange={(e) => setSpaName(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-spa-border text-xs"
+              onChange={(e) => editInfo(setSpaName)(e.target.value)}
+              invalid={infoError.includes('tên Spa')}
             />
-          </div>
+          </Field>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-semibold text-spa-muted mb-1">
-                SĐT Hotline
-              </label>
-              <input
+          <FieldRow>
+            <Field label="SĐT Hotline" htmlFor={ids.spaPhone}>
+              <Input
+                id={ids.spaPhone}
+                type="tel"
+                inputMode="tel"
                 value={spaPhone}
-                onChange={(e) => setSpaPhone(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-spa-border text-xs"
+                onChange={(e) => editInfo(setSpaPhone)(e.target.value)}
+                invalid={infoError.includes('Hotline')}
               />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-spa-muted mb-1">
-                SĐT Zalo Spa
-              </label>
-              <input
+            </Field>
+            <Field label="SĐT Zalo Spa" htmlFor={ids.spaZalo}>
+              <Input
+                id={ids.spaZalo}
+                type="tel"
+                inputMode="tel"
                 value={spaZaloPhone}
-                onChange={(e) => setSpaZaloPhone(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-spa-border text-xs"
+                onChange={(e) => editInfo(setSpaZaloPhone)(e.target.value)}
+                placeholder="Mặc định = Hotline"
+                invalid={infoError.includes('Zalo')}
               />
-            </div>
-          </div>
+            </Field>
+          </FieldRow>
 
-          <div>
-            <label className="block text-[11px] font-semibold text-spa-muted mb-1">
-              Địa chỉ Spa
-            </label>
-            <input
+          <Field label="Địa chỉ Spa" htmlFor={ids.spaAddress}>
+            <Input
+              id={ids.spaAddress}
               value={spaAddress}
-              onChange={(e) => setSpaAddress(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-spa-border text-xs"
+              onChange={(e) => editInfo(setSpaAddress)(e.target.value)}
             />
-          </div>
+          </Field>
 
-          <button
-            type="submit"
-            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-xs font-semibold shadow-soft"
-          >
-            Lưu thông tin Spa
-          </button>
+          {infoError && (
+            <p className="text-xs font-medium text-red-600" role="alert">
+              {infoError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {infoDirty && (
+              <Button
+                variant="outline"
+                className="flex-1 min-w-[120px]"
+                onClick={handleResetInfo}
+                disabled={savingInfo}
+              >
+                Hoàn tác
+              </Button>
+            )}
+            <Button type="submit" className="flex-1 min-w-[160px]" loading={savingInfo}>
+              {savingInfo ? 'Đang lưu...' : 'Lưu thông tin Spa'}
+            </Button>
+          </div>
         </form>
       </Card>
 
       {/* Technicians (KTV) Management */}
       <Card className="space-y-3">
         <div className="flex items-center gap-2">
-          <Users className="w-4 h-4 text-spa-rose" />
+          <Users className="w-4 h-4 text-spa-rose shrink-0" />
           <h2 className="text-sm font-bold text-spa-plum">
             Đội ngũ Kỹ thuật viên ({technicians.length})
           </h2>
@@ -276,150 +444,158 @@ export function SettingsPage() {
             {technicians.map((t) => (
               <div
                 key={t.id}
-                className="p-2.5 rounded-xl bg-spa-cream border border-spa-border flex items-center justify-between gap-2 text-xs"
+                className="p-2.5 rounded-xl bg-spa-cream border border-spa-border flex flex-wrap items-center justify-between gap-2"
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="font-semibold text-spa-plum truncate">{t.name}</p>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-sm font-semibold text-spa-plum truncate max-w-full">
+                      {t.name}
+                    </p>
                     <Badge variant={t.active ? 'success' : 'neutral'}>
-                      {t.active ? 'Đang làm' : 'Tạm nghỉ'}
+                      {t.active ? 'Đang làm' : 'Đã ẩn'}
                     </Badge>
                   </div>
-                  <p className="text-[11px] text-spa-muted">
+                  <p className="text-xs text-spa-muted break-words">
                     {t.role || 'Kỹ thuật viên'}
                     {t.commissionPerSession
                       ? ` • Tour: ${formatVND(t.commissionPerSession)}/buổi`
-                      : ''}
+                      : ' • Chưa cài tour'}
                   </p>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleTechnician(t.id)}
-                    className="px-2 py-1 rounded-lg bg-white border border-spa-border text-[11px] font-medium text-spa-plum"
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    loading={techBusyId === t.id}
+                    disabled={Boolean(techBusyId) && techBusyId !== t.id}
+                    leftIcon={t.active ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    onClick={() => handleToggleTechnician(t)}
                   >
-                    {t.active ? 'Ẩn' : 'Bật'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteTechnician(t.id)}
-                    className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg"
-                    aria-label="Xóa KTV"
+                    {t.active ? 'Ẩn' : 'Bật lại'}
+                  </Button>
+                  <IconButton
+                    label={`Xóa KTV ${t.name}`}
+                    variant="danger"
+                    disabled={Boolean(techBusyId)}
+                    onClick={() => handleDeleteTechnician(t)}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                    <Trash2 className="w-4 h-4" />
+                  </IconButton>
                 </div>
               </div>
             ))}
+            <p className="text-xs text-spa-muted">
+              KTV nghỉ làm: bấm “Ẩn” để giữ nguyên mức tour trong báo cáo lịch sử.
+            </p>
           </div>
         )}
 
         <form
           onSubmit={handleAddTechnician}
-          className="p-3 rounded-xl bg-spa-rose-soft/50 border border-spa-border space-y-2.5 overflow-hidden"
+          noValidate
+          className="p-3 rounded-xl bg-spa-rose-soft/50 border border-spa-border space-y-3"
         >
-          <p className="text-xs font-bold text-spa-plum">Thêm Kỹ thuật viên mới</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input
-              value={techName}
-              onChange={(e) => setTechName(e.target.value)}
-              placeholder="Tên KTV (VD: KTV Lan)"
-              className="w-full min-w-0 px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
-            />
-            <input
-              value={techRole}
-              onChange={(e) => setTechRole(e.target.value)}
-              placeholder="Chuyên môn..."
-              className="w-full min-w-0 px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-medium text-spa-muted mb-1">
-              Tiền tour / buổi (VNĐ)
-            </label>
-            <input
-              type="number"
-              min={0}
-              step={10000}
-              value={techCommission}
-              onChange={(e) => setTechCommission(Number(e.target.value))}
-              placeholder="VD: 50000"
-              className="w-full min-w-0 px-3 py-2 rounded-xl border border-spa-border bg-white text-xs"
-            />
-          </div>
-          <button
-            type="submit"
-            className="w-full py-2.5 rounded-xl bg-spa-rose text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-soft"
+          <p className="text-sm font-bold text-spa-plum">Thêm Kỹ thuật viên mới</p>
+          <FieldRow>
+            <Field label="Tên KTV" htmlFor={ids.techName} required>
+              <Input
+                id={ids.techName}
+                value={techName}
+                onChange={(e) => setTechName(e.target.value)}
+                placeholder="VD: KTV Lan"
+              />
+            </Field>
+            <Field label="Chuyên môn" htmlFor={ids.techRole}>
+              <Input
+                id={ids.techRole}
+                value={techRole}
+                onChange={(e) => setTechRole(e.target.value)}
+                placeholder="Chuyên môn..."
+              />
+            </Field>
+          </FieldRow>
+          <Field
+            label="Tiền tour / buổi (VNĐ)"
+            htmlFor={ids.techCommission}
+            hint="Tính theo số buổi liệu trình KTV thực hiện."
           >
-            <Plus className="w-4 h-4" />
-            <span>Thêm Kỹ thuật viên</span>
-          </button>
+            <MoneyInput
+              id={ids.techCommission}
+              value={techCommission}
+              onValueChange={setTechCommission}
+              placeholder="VD: 50.000"
+            />
+          </Field>
+          <Button
+            type="submit"
+            block
+            loading={techBusyId === '__new__'}
+            disabled={Boolean(techBusyId) && techBusyId !== '__new__'}
+            leftIcon={<Plus className="w-4 h-4" />}
+          >
+            Thêm Kỹ thuật viên
+          </Button>
         </form>
       </Card>
 
       {/* Backup & Database Status */}
       <Card className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Database className="w-4 h-4 text-spa-rose" />
-            <h2 className="text-sm font-bold text-spa-plum">Dữ liệu & Sao lưu</h2>
+            <Database className="w-4 h-4 text-spa-rose shrink-0" />
+            <h2 className="text-sm font-bold text-spa-plum">Dữ liệu &amp; Sao lưu</h2>
           </div>
           <Badge variant="success">Firebase Cloud</Badge>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
+          <Button
+            variant="secondary"
+            block
+            loading={exporting}
+            leftIcon={<Download className="w-4 h-4" />}
             onClick={handleExport}
-            className="py-2.5 rounded-xl bg-spa-cream border border-spa-border text-xs font-semibold text-spa-plum flex items-center justify-center gap-1.5"
           >
-            <Download className="w-4 h-4" />
-            <span>Sao lưu JSON</span>
-          </button>
-          <button
-            type="button"
+            Sao lưu JSON
+          </Button>
+          <Button
+            variant="soft"
+            block
+            loading={importing}
+            leftIcon={<Upload className="w-4 h-4" />}
             onClick={() => fileInputRef.current?.click()}
-            className="py-2.5 rounded-xl bg-spa-rose-soft border border-spa-border text-xs font-semibold text-spa-rose-deep flex items-center justify-center gap-1.5"
           >
-            <Upload className="w-4 h-4" />
-            <span>Khôi phục JSON</span>
-          </button>
+            Khôi phục JSON
+          </Button>
           <input
             ref={fileInputRef}
             type="file"
-            accept="application/json"
+            accept="application/json,.json"
             onChange={handleImport}
             className="hidden"
           />
         </div>
       </Card>
 
-      <button
-        type="button"
-        onClick={async () => {
-          if ('serviceWorker' in navigator) {
-            const regs = await navigator.serviceWorker.getRegistrations();
-            await Promise.all(regs.map((r) => r.unregister()));
-          }
-          if ('caches' in window) {
-            const keys = await caches.keys();
-            await Promise.all(keys.map((k) => caches.delete(k)));
-          }
-          window.location.reload();
-        }}
-        className="w-full py-2.5 rounded-2xl border border-spa-border bg-spa-cream text-spa-plum text-xs font-semibold"
+      <Button
+        variant="secondary"
+        block
+        loading={clearingCache}
+        leftIcon={<RefreshCw className="w-4 h-4" />}
+        onClick={handleClearCache}
       >
         Cập nhật phiên bản mới (Xóa cache cũ)
-      </button>
+      </Button>
 
-      <button
-        type="button"
-        onClick={logout}
-        className="w-full py-3 rounded-2xl border border-spa-border bg-white text-spa-muted text-xs font-semibold flex items-center justify-center gap-1.5"
+      <Button
+        variant="outline"
+        block
+        loading={loggingOut}
+        leftIcon={<LogOut className="w-4 h-4" />}
+        onClick={handleLogout}
       >
-        <LogOut className="w-4 h-4" />
-        <span>Khóa / Đăng xuất cổng quản trị</span>
-      </button>
+        Khóa / Đăng xuất cổng quản trị
+      </Button>
     </MobileShell>
   );
 }

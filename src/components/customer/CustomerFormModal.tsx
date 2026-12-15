@@ -1,7 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { AlertTriangle, Camera, Check, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { Modal } from '../ui/Modal';
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { AlertTriangle, Camera, Check, Image as ImageIcon, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { Modal, ModalActions } from '../ui/Modal';
 import { FormErrorBanner } from '../ui/FormErrorBanner';
+import {
+  Button,
+  Field,
+  FieldRow,
+  IconButton,
+  Input,
+  Select,
+  Textarea,
+  ToggleChip,
+} from '../ui/form';
 import { useToast } from '../ui/Toast';
 import type {
   Customer,
@@ -16,6 +26,7 @@ import {
   CUSTOMER_SOURCE_LABELS,
   generateId,
   getEffectiveCustomerServices,
+  isValidVNPhone,
   normalizePhone,
   todayISO,
 } from '../../utils/format';
@@ -26,9 +37,47 @@ interface CustomerFormModalProps {
   open: boolean;
   onClose: () => void;
   initial?: Customer;
+  /**
+   * @deprecated Không còn dùng — form sửa hồ sơ KHÔNG quản lý ảnh nữa (tránh xóa nhầm ảnh, S1/L4).
+   * Ảnh được thêm/xóa từng cái tại mục "Hình ảnh" trong hồ sơ.
+   */
   initialPhotos?: CustomerPhoto[];
   existingCustomers?: Customer[];
   onSave: (customer: Customer) => Promise<void>;
+}
+
+type ServiceDetails = Partial<Record<CustomerServiceGroup, CustomerServiceDetail>>;
+
+interface FormValues {
+  fullName: string;
+  phone: string;
+  birthday: string;
+  source: CustomerSource | '';
+  allergies: string;
+  serviceGroups: CustomerServiceGroup[];
+  skinConditions: string[];
+  pathologyNotes: string;
+  treatmentProtocol: string;
+  homecareNotes: string;
+  deviceSettings: string;
+  serviceDetails: ServiceDetails;
+}
+
+function valuesFromCustomer(initial?: Customer): FormValues {
+  return {
+    fullName: initial?.fullName || '',
+    phone: initial?.phone || '',
+    birthday: initial?.birthday || '',
+    source: initial?.source || '',
+    allergies: initial?.allergies || '',
+    serviceGroups: getEffectiveCustomerServices(initial),
+    skinConditions: initial?.skinConditions || [],
+    pathologyNotes: initial?.pathologyNotes || '',
+    treatmentProtocol: initial?.treatmentProtocol || '',
+    homecareNotes: initial?.homecareNotes || '',
+    deviceSettings: initial?.deviceSettings || '',
+    serviceDetails: initial?.serviceDetails || {},
+  };
 }
 
 function parseCustomTags(raw: string): string[] {
@@ -55,11 +104,13 @@ export function CustomerFormModal({
   open,
   onClose,
   initial,
-  initialPhotos,
   existingCustomers = [],
   onSave,
 }: CustomerFormModalProps) {
   const { showToast } = useToast();
+  const isEditing = Boolean(initial);
+  const uid = useId();
+
   const [fullName, setFullName] = useState('');
   const [formError, setFormError] = useState('');
   const [phone, setPhone] = useState('');
@@ -77,37 +128,66 @@ export function CustomerFormModal({
   const [deviceSettings, setDeviceSettings] = useState('');
 
   // Non-skincare service details
-  const [serviceDetails, setServiceDetails] = useState<
-    Partial<Record<CustomerServiceGroup, CustomerServiceDetail>>
-  >({});
+  const [serviceDetails, setServiceDetails] = useState<ServiceDetails>({});
 
-  const [skinPhotos, setSkinPhotos] = useState<CustomerPhoto[]>([]);
+  // Chỉ dùng khi TẠO MỚI: ảnh mới chọn (context chỉ THÊM ảnh, không xóa)
+  const [newPhotos, setNewPhotos] = useState<CustomerPhoto[]>([]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const wasOpenRef = useRef(false);
+  const initialSnapshotRef = useRef('');
+
+  // L1: chỉ reset form khi modal vừa MỞ (false → true), không reset khi `initial` đổi identity
   useEffect(() => {
-    if (!open) return;
-    setFullName(initial?.fullName || '');
-    setPhone(initial?.phone || '');
-    setBirthday(initial?.birthday || '');
-    setSource(initial?.source || '');
-    setAllergies(initial?.allergies || '');
-    setServiceGroups(getEffectiveCustomerServices(initial));
-    setSkinConditions(initial?.skinConditions || []);
-    setPathologyNotes(initial?.pathologyNotes || '');
-    setTreatmentProtocol(initial?.treatmentProtocol || '');
-    setHomecareNotes(initial?.homecareNotes || '');
-    setDeviceSettings(initial?.deviceSettings || '');
-    setServiceDetails(initial?.serviceDetails || {});
-    setSkinPhotos(initialPhotos ?? initial?.skinPhotos ?? []);
-    setCustomTag('');
-    setFormError('');
-  }, [open, initial, initialPhotos]);
+    if (open && !wasOpenRef.current) {
+      const v = valuesFromCustomer(initial);
+      setFullName(v.fullName);
+      setPhone(v.phone);
+      setBirthday(v.birthday);
+      setSource(v.source);
+      setAllergies(v.allergies);
+      setServiceGroups(v.serviceGroups);
+      setSkinConditions(v.skinConditions);
+      setPathologyNotes(v.pathologyNotes);
+      setTreatmentProtocol(v.treatmentProtocol);
+      setHomecareNotes(v.homecareNotes);
+      setDeviceSettings(v.deviceSettings);
+      setServiceDetails(v.serviceDetails);
+      setNewPhotos([]);
+      setCustomTag('');
+      setFormError('');
+      initialSnapshotRef.current = JSON.stringify(v);
+    }
+    wasOpenRef.current = open;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const currentValues: FormValues = {
+    fullName,
+    phone,
+    birthday,
+    source,
+    allergies,
+    serviceGroups,
+    skinConditions,
+    pathologyNotes,
+    treatmentProtocol,
+    homecareNotes,
+    deviceSettings,
+    serviceDetails,
+  };
+  const currentSnapshot = JSON.stringify(currentValues);
+  const isDirty =
+    open &&
+    (currentSnapshot !== initialSnapshotRef.current ||
+      newPhotos.length > 0 ||
+      customTag.trim().length > 0);
 
   const duplicateCustomer = useMemo(() => {
     const clean = normalizePhone(phone);
-    if (clean.length < 8) return undefined;
+    if (clean.length < 9) return undefined;
     return existingCustomers.find(
       (c) => c.id !== initial?.id && normalizePhone(c.phone) === clean
     );
@@ -169,58 +249,72 @@ export function CustomerFormModal({
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
     setUploadingPhoto(true);
+    let failed = 0;
+    let lastError: unknown = null;
     try {
       const added: CustomerPhoto[] = [];
       for (const file of files) {
-        const dataUrl = await compressImageFile(file);
-        added.push({
-          id: generateId('photo'),
-          dataUrl,
-          takenAt: todayISO(),
-          tag: 'before',
-        });
+        try {
+          const dataUrl = await compressImageFile(file);
+          added.push({
+            id: generateId('photo'),
+            dataUrl,
+            takenAt: todayISO(),
+            tag: 'before',
+          });
+        } catch (err) {
+          failed += 1;
+          lastError = err;
+        }
       }
-      setSkinPhotos((prev) => [...added, ...prev]);
+      if (added.length > 0) setNewPhotos((prev) => [...added, ...prev]);
+      if (failed > 0) {
+        showToast(
+          failed === files.length
+            ? getFriendlyErrorMessage(lastError)
+            : `Không xử lý được ${failed} ảnh: ${getFriendlyErrorMessage(lastError)}`,
+          'error'
+        );
+      }
     } finally {
       setUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
+  const fail = (msg: string) => {
+    setFormError(msg);
+    showToast(msg, 'error');
+  };
+
   const handleSubmit = async (e?: FormEvent) => {
     if (e) e.preventDefault();
+    if (saving || uploadingPhoto) return;
     setFormError('');
     if (fullName.trim().length < 2) {
-      const msg = 'Vui lòng nhập họ và tên khách hàng (ít nhất 2 ký tự).';
-      setFormError(msg);
-      showToast(msg, 'error');
+      fail('Vui lòng nhập họ và tên khách hàng (ít nhất 2 ký tự).');
       return;
     }
-    const cleanPhone = normalizePhone(phone);
-    if (cleanPhone.length < 9) {
-      const msg = 'Vui lòng nhập số điện thoại hợp lệ (ít nhất 9 chữ số).';
-      setFormError(msg);
-      showToast(msg, 'error');
+    if (!isValidVNPhone(phone)) {
+      fail('Số điện thoại không hợp lệ (10 số, bắt đầu bằng 0 hoặc +84).');
       return;
     }
     if (
       duplicateCustomer &&
       !window.confirm(
-        `Số điện thoại ${phone} đã thuộc về khách "${duplicateCustomer.fullName}". Bạn vẫn muốn lưu hồ sơ mới?`
+        `Số điện thoại ${phone} đã thuộc về khách "${duplicateCustomer.fullName}". Bạn vẫn muốn lưu hồ sơ này?`
       )
     ) {
       return;
     }
 
-    // Automatically include any custom tag typed into the input even if user didn't click "Thêm"
+    // Tự thêm tag đang gõ dở dù chưa bấm "Thêm"
     const pendingCustom = parseCustomTags(customTag);
     const finalTags =
-      pendingCustom.length > 0
-        ? mergeTagsUnique(skinConditions, pendingCustom)
-        : skinConditions;
+      pendingCustom.length > 0 ? mergeTagsUnique(skinConditions, pendingCustom) : skinConditions;
 
     // Clean serviceDetails: keep non-empty entries
-    const cleanedDetails: Partial<Record<CustomerServiceGroup, CustomerServiceDetail>> = {};
+    const cleanedDetails: ServiceDetails = {};
     for (const [key, detail] of Object.entries(serviceDetails)) {
       if (!detail) continue;
       const conditionNote = detail.conditionNote?.trim() || undefined;
@@ -235,33 +329,40 @@ export function CustomerFormModal({
       }
     }
 
+    const now = new Date().toISOString();
+    const editedFields = {
+      fullName: fullName.trim(),
+      phone: phone.trim(),
+      birthday: birthday || undefined,
+      source: source || undefined,
+      allergies: allergies.trim() || undefined,
+      serviceGroups,
+      serviceDetails: Object.keys(cleanedDetails).length > 0 ? cleanedDetails : undefined,
+      skinConditions: finalTags,
+      pathologyNotes: pathologyNotes.trim(),
+      treatmentProtocol: treatmentProtocol.trim(),
+      homecareNotes: homecareNotes.trim() || undefined,
+      deviceSettings: deviceSettings.trim() || undefined,
+    };
+
+    // S4: khi sửa, giữ toàn bộ trường hệ thống (lastVisitDate, createdAt, trường lạ...)
+    // S1/L4: khi sửa KHÔNG gửi ảnh; khi tạo chỉ gửi ảnh mới
+    const customer: Customer = initial
+      ? { ...initial, ...editedFields, skinPhotos: undefined, updatedAt: now }
+      : {
+          id: generateId('cust'),
+          ...editedFields,
+          skinPhotos: newPhotos.length > 0 ? newPhotos : undefined,
+          createdAt: now,
+          updatedAt: now,
+        };
+
     setSaving(true);
     try {
-      const now = new Date().toISOString();
-      await onSave({
-        id: initial?.id || generateId('cust'),
-        fullName: fullName.trim(),
-        phone: phone.trim(),
-        birthday: birthday || undefined,
-        source: source || undefined,
-        allergies: allergies.trim() || undefined,
-        serviceGroups,
-        serviceDetails:
-          Object.keys(cleanedDetails).length > 0 ? cleanedDetails : undefined,
-        skinConditions: finalTags,
-        pathologyNotes: pathologyNotes.trim(),
-        treatmentProtocol: treatmentProtocol.trim(),
-        homecareNotes: homecareNotes.trim() || undefined,
-        deviceSettings: deviceSettings.trim() || undefined,
-        skinPhotos,
-        createdAt: initial?.createdAt || now,
-        updatedAt: now,
-      });
+      await onSave(customer);
       onClose();
     } catch (err) {
-      const msg = getFriendlyErrorMessage(err);
-      setFormError(msg);
-      showToast(msg, 'error');
+      fail(getFriendlyErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -269,93 +370,81 @@ export function CustomerFormModal({
 
   const primaryService = CUSTOMER_SERVICE_GROUP_MAP[serviceGroups[0] || 'skincare'];
   const isOnlySkincare = serviceGroups.length === 1 && serviceGroups[0] === 'skincare';
+  const fid = (name: string) => `${uid}-${name}`;
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={initial ? 'Cập nhật hồ sơ khách hàng' : 'Thêm khách hàng mới'}
+      title={isEditing ? 'Cập nhật hồ sơ khách hàng' : 'Thêm khách hàng mới'}
+      busy={saving}
+      confirmCloseMessage={isDirty ? 'Bạn có thay đổi chưa lưu. Đóng và bỏ các thay đổi này?' : undefined}
       footer={
         <div className="space-y-2">
           <FormErrorBanner message={formError} />
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 py-2.5 rounded-xl border border-spa-border text-sm font-medium text-spa-muted"
-            >
+          <ModalActions>
+            <Button variant="outline" onClick={onClose} disabled={saving}>
               Hủy
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               onClick={() => handleSubmit()}
-              disabled={saving}
-              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-spa-rose to-spa-rose-deep text-white text-sm font-semibold shadow-soft disabled:opacity-60"
+              loading={saving}
+              disabled={uploadingPhoto}
             >
-              {saving ? 'Đang lưu...' : 'Lưu hồ sơ'}
-            </button>
-          </div>
+              {saving ? 'Đang lưu...' : uploadingPhoto ? 'Đang xử lý ảnh...' : 'Lưu hồ sơ'}
+            </Button>
+          </ModalActions>
         </div>
       }
     >
       <form id="customer-form" noValidate onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              Họ và tên <span className="text-red-500">*</span>
-            </label>
-            <input
-              required
+        <FieldRow>
+          <Field label="Họ và tên" htmlFor={fid('name')} required>
+            <Input
+              id={fid('name')}
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="VD: Nguyễn Minh Anh"
-              className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-spa-border text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
+              autoComplete="off"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              Số điện thoại <span className="text-red-500">*</span>
-            </label>
-            <input
-              required
+          </Field>
+          <Field label="Số điện thoại" htmlFor={fid('phone')} required>
+            <Input
+              id={fid('phone')}
               type="tel"
+              inputMode="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="090xxxxxxx"
-              className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-spa-border text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
+              invalid={phone.trim().length >= 10 && !isValidVNPhone(phone)}
             />
-          </div>
-        </div>
+          </Field>
+        </FieldRow>
 
         {duplicateCustomer && (
-          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2 text-xs text-amber-800">
-            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
-            <span>
+          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-800">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+            <span className="min-w-0 break-words">
               SĐT này đã tồn tại trong hồ sơ của <strong>{duplicateCustomer.fullName}</strong>.
             </span>
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              Ngày sinh
-            </label>
-            <input
+        <FieldRow>
+          <Field label="Ngày sinh" htmlFor={fid('birthday')}>
+            <Input
+              id={fid('birthday')}
               type="date"
               value={birthday}
+              max={todayISO()}
               onChange={(e) => setBirthday(e.target.value)}
-              className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-spa-border text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-spa-plum mb-1">
-              Nguồn khách
-            </label>
-            <select
+          </Field>
+          <Field label="Nguồn khách" htmlFor={fid('source')}>
+            <Select
+              id={fid('source')}
               value={source}
               onChange={(e) => setSource(e.target.value as CustomerSource | '')}
-              className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-spa-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
             >
               <option value="">-- Chọn nguồn --</option>
               {Object.entries(CUSTOMER_SOURCE_LABELS).map(([k, label]) => (
@@ -363,61 +452,50 @@ export function CustomerFormModal({
                   {label}
                 </option>
               ))}
-            </select>
-          </div>
-        </div>
+            </Select>
+          </Field>
+        </FieldRow>
 
         {/* Service Group Selector */}
         <div className="p-3 rounded-2xl bg-spa-cream/60 border border-spa-border space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs font-bold text-spa-plum flex items-center gap-1.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <p className="text-xs font-bold text-spa-plum flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-spa-rose-deep" />
               <span>Dịch vụ khách sử dụng</span>
-            </label>
-            <span className="text-[11px] text-spa-muted">Chọn 1 hoặc nhiều</span>
+            </p>
+            <span className="text-xs text-spa-muted">Chọn 1 hoặc nhiều</span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {CUSTOMER_SERVICE_GROUPS.map((grp) => {
               const selected = serviceGroups.includes(grp.key);
               return (
-                <button
-                  key={grp.key}
-                  type="button"
-                  onClick={() => toggleServiceGroup(grp.key)}
-                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
-                    selected
-                      ? 'bg-spa-rose text-white border-spa-rose-deep shadow-sm'
-                      : 'bg-white text-spa-plum border-spa-border hover:border-spa-rose/50'
-                  }`}
-                >
-                  {selected && <Check className="w-3 h-3" />}
-                  <span>{grp.label}</span>
-                </button>
+                <ToggleChip key={grp.key} active={selected} onClick={() => toggleServiceGroup(grp.key)}>
+                  <span className="inline-flex items-center gap-1">
+                    {selected && <Check className="w-3.5 h-3.5" />}
+                    <span>{grp.label}</span>
+                  </span>
+                </ToggleChip>
               );
             })}
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-red-700 mb-1">
-            Lưu ý dị ứng / Chống chỉ định
-          </label>
-          <input
+        <Field label="Lưu ý dị ứng / Chống chỉ định" htmlFor={fid('allergy')}>
+          <Input
+            id={fid('allergy')}
             value={allergies}
             onChange={(e) => setAllergies(e.target.value)}
             placeholder={primaryService.allergyPlaceholder}
-            className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-red-200 bg-red-50/40 text-sm focus:outline-none focus:ring-2 focus:ring-red-300"
+            className="border-red-200 bg-red-50/40"
           />
-        </div>
+        </Field>
 
         {/* Dynamic Tags by Selected Services */}
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <label className="block text-xs font-semibold text-spa-plum">
-              Tag tình trạng & nhu cầu
-            </label>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-spa-plum">Tag tình trạng &amp; nhu cầu</p>
             {skinConditions.length > 0 && (
-              <span className="text-[11px] font-semibold text-spa-rose-deep">
+              <span className="text-xs font-semibold text-spa-rose-deep">
                 Đã chọn {skinConditions.length} tag
               </span>
             )}
@@ -429,28 +507,18 @@ export function CustomerFormModal({
               return (
                 <div key={groupKey} className="space-y-1.5">
                   {serviceGroups.length > 1 && (
-                    <p className="text-[11px] font-semibold text-spa-muted">
-                      {cfg.label}
-                    </p>
+                    <p className="text-xs font-semibold text-spa-muted">{cfg.label}</p>
                   )}
-                  <div className="flex flex-wrap gap-1.5">
-                    {cfg.tags.map((tag) => {
-                      const active = skinConditions.includes(tag);
-                      return (
-                        <button
-                          key={`${groupKey}-${tag}`}
-                          type="button"
-                          onClick={() => toggleTag(tag)}
-                          className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
-                            active
-                              ? 'bg-spa-rose text-white border-spa-rose-deep'
-                              : 'bg-spa-cream text-spa-muted border-spa-border hover:border-spa-rose/50'
-                          }`}
-                        >
-                          {tag}
-                        </button>
-                      );
-                    })}
+                  <div className="flex flex-wrap gap-2">
+                    {cfg.tags.map((tag) => (
+                      <ToggleChip
+                        key={`${groupKey}-${tag}`}
+                        active={skinConditions.includes(tag)}
+                        onClick={() => toggleTag(tag)}
+                      >
+                        {tag}
+                      </ToggleChip>
+                    ))}
                   </div>
                 </div>
               );
@@ -460,51 +528,44 @@ export function CustomerFormModal({
           {/* Custom / extra selected tags so newly added tags are always visible and removable */}
           {customSelectedTags.length > 0 && (
             <div className="p-2.5 rounded-xl bg-rose-50/70 border border-spa-rose/25 space-y-1.5">
-              <p className="text-[11px] font-semibold text-spa-rose-deep">
+              <p className="text-xs font-semibold text-spa-rose-deep">
                 Tag đã thêm ({customSelectedTags.length})
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {customSelectedTags.map((tag) => (
-                  <span
+                  <button
                     key={tag}
-                    className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full text-xs font-medium bg-spa-rose text-white"
+                    type="button"
+                    onClick={() => toggleTag(tag)}
+                    aria-label={`Xóa tag ${tag}`}
+                    className="inline-flex items-center gap-1 h-9 max-w-full pl-3 pr-2 rounded-full text-xs font-medium bg-spa-rose text-white"
                   >
-                    <span>{tag}</span>
-                    <button
-                      type="button"
-                      onClick={() => toggleTag(tag)}
-                      className="p-0.5 rounded-full hover:bg-black/20"
-                      aria-label={`Xóa tag ${tag}`}
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
+                    <span className="truncate">{tag}</span>
+                    <X className="w-3.5 h-3.5 shrink-0" />
+                  </button>
                 ))}
               </div>
             </div>
           )}
 
           <div className="flex gap-2">
-            <input
-              value={customTag}
-              onChange={(e) => setCustomTag(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  addCustomTag();
-                }
-              }}
-              placeholder="Thêm tag khác (VD: Khách VIP, thích yên tĩnh)..."
-              className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-spa-border text-xs focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
-            />
-            <button
-              type="button"
-              onClick={addCustomTag}
-              className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-spa-rose-soft text-spa-rose-deep text-xs font-semibold"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Thêm</span>
-            </button>
+            <div className="flex-1 min-w-0">
+              <Input
+                aria-label="Thêm tag khác"
+                value={customTag}
+                onChange={(e) => setCustomTag(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addCustomTag();
+                  }
+                }}
+                placeholder="Thêm tag khác (VD: Khách VIP)..."
+              />
+            </div>
+            <Button variant="soft" onClick={addCustomTag} leftIcon={<Plus className="w-4 h-4" />}>
+              Thêm
+            </Button>
           </div>
         </div>
 
@@ -513,185 +574,148 @@ export function CustomerFormModal({
           {serviceGroups.map((groupKey) => {
             const cfg = CUSTOMER_SERVICE_GROUP_MAP[groupKey];
             const showHeader = serviceGroups.length > 1;
+            const wrapClass = showHeader
+              ? 'p-3 rounded-2xl bg-spa-cream/40 border border-spa-border space-y-3'
+              : 'space-y-3';
 
             if (groupKey === 'skincare') {
               return (
-                <div
-                  key="skincare"
-                  className={
-                    showHeader
-                      ? 'p-3 rounded-2xl bg-spa-cream/40 border border-spa-border space-y-3'
-                      : 'space-y-3'
-                  }
-                >
+                <div key="skincare" className={wrapClass}>
                   {showHeader && (
-                    <p className="text-xs font-bold text-spa-rose-deep">
-                      Chi tiết • {cfg.label}
-                    </p>
+                    <p className="text-xs font-bold text-spa-rose-deep">Chi tiết • {cfg.label}</p>
                   )}
-                  <div>
-                    <label className="block text-xs font-semibold text-spa-plum mb-1">
-                      {cfg.fields.conditionLabel}
-                    </label>
-                    <textarea
+                  <Field label={cfg.fields.conditionLabel} htmlFor={fid('sk-cond')}>
+                    <Textarea
+                      id={fid('sk-cond')}
                       rows={2}
                       value={pathologyNotes}
                       onChange={(e) => setPathologyNotes(e.target.value)}
                       placeholder={cfg.fields.conditionPlaceholder}
-                      className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-spa-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-spa-plum mb-1">
-                      {cfg.fields.preferenceLabel}
-                    </label>
-                    <textarea
+                  </Field>
+                  <Field label={cfg.fields.preferenceLabel} htmlFor={fid('sk-pref')}>
+                    <Textarea
+                      id={fid('sk-pref')}
                       rows={2}
                       value={treatmentProtocol}
                       onChange={(e) => setTreatmentProtocol(e.target.value)}
                       placeholder={cfg.fields.preferencePlaceholder}
-                      className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-spa-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-spa-plum mb-1">
-                      {cfg.fields.productOrSpecLabel}
-                    </label>
-                    <input
+                  </Field>
+                  <Field label={cfg.fields.productOrSpecLabel} htmlFor={fid('sk-prod')}>
+                    <Input
+                      id={fid('sk-prod')}
                       value={homecareNotes}
                       onChange={(e) => setHomecareNotes(e.target.value)}
                       placeholder={cfg.fields.productOrSpecPlaceholder}
-                      className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-spa-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-spa-plum mb-1">
-                      {cfg.fields.extraSpecLabel}
-                    </label>
-                    <input
+                  </Field>
+                  <Field label={cfg.fields.extraSpecLabel} htmlFor={fid('sk-extra')}>
+                    <Input
+                      id={fid('sk-extra')}
                       value={deviceSettings}
                       onChange={(e) => setDeviceSettings(e.target.value)}
                       placeholder={cfg.fields.extraSpecPlaceholder}
-                      className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-spa-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
                     />
-                  </div>
+                  </Field>
                 </div>
               );
             }
 
             const detail = serviceDetails[groupKey] || {};
             return (
-              <div
-                key={groupKey}
-                className={
-                  showHeader
-                    ? 'p-3 rounded-2xl bg-spa-cream/40 border border-spa-border space-y-3'
-                    : 'space-y-3'
-                }
-              >
+              <div key={groupKey} className={wrapClass}>
                 {showHeader && (
-                  <p className="text-xs font-bold text-spa-rose-deep">
-                    Chi tiết • {cfg.label}
-                  </p>
+                  <p className="text-xs font-bold text-spa-rose-deep">Chi tiết • {cfg.label}</p>
                 )}
-                <div>
-                  <label className="block text-xs font-semibold text-spa-plum mb-1">
-                    {cfg.fields.conditionLabel}
-                  </label>
-                  <textarea
+                <Field label={cfg.fields.conditionLabel} htmlFor={fid(`${groupKey}-cond`)}>
+                  <Textarea
+                    id={fid(`${groupKey}-cond`)}
                     rows={2}
                     value={detail.conditionNote || ''}
-                    onChange={(e) =>
-                      updateServiceDetail(groupKey, 'conditionNote', e.target.value)
-                    }
+                    onChange={(e) => updateServiceDetail(groupKey, 'conditionNote', e.target.value)}
                     placeholder={cfg.fields.conditionPlaceholder}
-                    className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-spa-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-spa-plum mb-1">
-                    {cfg.fields.preferenceLabel}
-                  </label>
-                  <input
+                </Field>
+                <Field label={cfg.fields.preferenceLabel} htmlFor={fid(`${groupKey}-pref`)}>
+                  <Input
+                    id={fid(`${groupKey}-pref`)}
                     value={detail.preferenceNote || ''}
-                    onChange={(e) =>
-                      updateServiceDetail(groupKey, 'preferenceNote', e.target.value)
-                    }
+                    onChange={(e) => updateServiceDetail(groupKey, 'preferenceNote', e.target.value)}
                     placeholder={cfg.fields.preferencePlaceholder}
-                    className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-spa-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-spa-plum mb-1">
-                    {cfg.fields.productOrSpecLabel}
-                  </label>
-                  <input
+                </Field>
+                <Field label={cfg.fields.productOrSpecLabel} htmlFor={fid(`${groupKey}-prod`)}>
+                  <Input
+                    id={fid(`${groupKey}-prod`)}
                     value={detail.productOrSpec || ''}
-                    onChange={(e) =>
-                      updateServiceDetail(groupKey, 'productOrSpec', e.target.value)
-                    }
+                    onChange={(e) => updateServiceDetail(groupKey, 'productOrSpec', e.target.value)}
                     placeholder={cfg.fields.productOrSpecPlaceholder}
-                    className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-spa-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-spa-rose/40"
                   />
-                </div>
+                </Field>
               </div>
             );
           })}
         </div>
 
-        {/* Photos */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="block text-xs font-semibold text-spa-plum">
-              {isOnlySkincare
-                ? `Hình ảnh tình trạng da (${skinPhotos.length})`
-                : `Hình ảnh hồ sơ / mẫu làm (${skinPhotos.length})`}
-            </label>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploadingPhoto}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-spa-rose-soft text-spa-rose-deep text-xs font-semibold"
-            >
-              <Camera className="w-3.5 h-3.5" />
-              <span>{uploadingPhoto ? 'Đang xử lý...' : '+ Tải ảnh'}</span>
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={handlePhotoUpload}
-              className="hidden"
-            />
+        {/* Photos — chỉ khi tạo mới. Khi sửa: quản lý ảnh tại mục Hình ảnh của hồ sơ (S1/L4) */}
+        {isEditing ? (
+          <div className="p-3 rounded-xl bg-spa-cream/60 border border-dashed border-spa-border flex items-start gap-2 text-xs text-spa-muted">
+            <ImageIcon className="w-4 h-4 shrink-0 mt-0.5 text-spa-rose-deep" />
+            <span>Quản lý ảnh tại mục Hình ảnh trong hồ sơ.</span>
           </div>
-          {skinPhotos.length > 0 && (
-            <div className="grid grid-cols-3 gap-2">
-              {skinPhotos.map((photo) => (
-                <div
-                  key={photo.id}
-                  className="relative rounded-xl overflow-hidden border border-spa-border bg-spa-cream aspect-square"
-                >
-                  <img
-                    src={photo.dataUrl}
-                    alt={photo.caption || 'Ảnh hồ sơ khách hàng'}
-                    className="w-full h-full object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSkinPhotos((prev) => prev.filter((p) => p.id !== photo.id))
-                    }
-                    className="absolute top-1 right-1 p-1 rounded-full bg-black/60 text-white"
-                    aria-label="Xóa ảnh"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              ))}
+        ) : (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-xs font-semibold text-spa-plum">
+                {isOnlySkincare
+                  ? `Hình ảnh tình trạng da (${newPhotos.length})`
+                  : `Hình ảnh hồ sơ / mẫu làm (${newPhotos.length})`}
+              </p>
+              <Button
+                size="sm"
+                variant="soft"
+                onClick={() => fileInputRef.current?.click()}
+                loading={uploadingPhoto}
+                leftIcon={<Camera className="w-4 h-4" />}
+              >
+                {uploadingPhoto ? 'Đang xử lý...' : 'Tải ảnh'}
+              </Button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handlePhotoUpload}
+                className="hidden"
+              />
             </div>
-          )}
-        </div>
+            {newPhotos.length > 0 && (
+              <div className="grid grid-cols-3 gap-2">
+                {newPhotos.map((photo) => (
+                  <div
+                    key={photo.id}
+                    className="relative rounded-xl overflow-hidden border border-spa-border bg-spa-cream aspect-square"
+                  >
+                    <img
+                      src={photo.dataUrl}
+                      alt={photo.caption || 'Ảnh hồ sơ khách hàng'}
+                      className="w-full h-full object-cover"
+                    />
+                    <IconButton
+                      label="Bỏ ảnh này"
+                      variant="danger"
+                      onClick={() => setNewPhotos((prev) => prev.filter((p) => p.id !== photo.id))}
+                      className="absolute top-1 right-1 shadow-sm"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </IconButton>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </form>
     </Modal>
   );

@@ -33,7 +33,7 @@ export function MobileShell({
               <h1 className="text-base font-bold text-spa-plum truncate">
                 {title || settings.spaName}
               </h1>
-              <p className="text-[11px] text-spa-muted truncate">
+              <p className="text-xs text-spa-muted truncate">
                 {subtitle || settings.spaName}
               </p>
             </div>
@@ -44,7 +44,7 @@ export function MobileShell({
                 <Link
                   to="/news"
                   aria-label="Tin tức chuyên ngành"
-                  className="p-2 rounded-xl bg-white/90 border border-spa-border text-spa-rose-deep"
+                  className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/90 border border-spa-border text-spa-rose-deep"
                 >
                   <Newspaper className="w-4 h-4" />
                 </Link>
@@ -55,7 +55,7 @@ export function MobileShell({
         </div>
       </header>
 
-      <main className="w-full max-w-lg flex-1 px-4 pt-4 pb-24 space-y-4">
+      <main className="w-full max-w-lg flex-1 min-w-0 px-4 pt-4 pb-24 space-y-4">
         {children}
       </main>
 
