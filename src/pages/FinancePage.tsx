@@ -275,7 +275,7 @@ export function FinancePage() {
     }
   };
 
-  // KTV / Technician performance summary in selected period (gắn theo tên KTV)
+  // KTV / Technician performance summary in selected period (L28: ưu tiên technicianId, dự phòng theo tên)
   const ktvStats = useMemo(() => {
     const map = new Map<
       string,
@@ -288,19 +288,27 @@ export function FinancePage() {
         status: KtvStatus;
       }
     >();
+    const idToKey = new Map<string, string>();
 
     for (const tech of settings.technicians || []) {
-      map.set(tech.name.trim(), {
-        name: tech.name.trim(),
+      const key = tech.name.trim();
+      map.set(key, {
+        name: key,
         sessions: 0,
         quickSalesCount: 0,
         quickSalesAmount: 0,
         commissionRate: tech.commissionPerSession || 0,
         status: tech.active ? 'active' : 'inactive',
       });
+      idToKey.set(tech.id, key);
     }
 
-    const ensure = (name: string) => {
+    const ensure = (techId: string | undefined, rawName: string | undefined) => {
+      if (techId) {
+        const mappedKey = idToKey.get(techId);
+        if (mappedKey && map.has(mappedKey)) return map.get(mappedKey)!;
+      }
+      const name = rawName?.trim() || UNASSIGNED_KTV;
       const existing = map.get(name);
       if (existing) return existing;
       const created = {
@@ -317,13 +325,12 @@ export function FinancePage() {
     };
 
     for (const log of filteredLogs) {
-      const name = log.technicianName?.trim() || UNASSIGNED_KTV;
-      ensure(name).sessions += 1;
+      ensure(log.technicianId, log.technicianName).sessions += 1;
     }
 
     for (const pay of filteredPayments) {
-      if (pay.type && pay.type !== 'package' && pay.technicianName?.trim()) {
-        const entry = ensure(pay.technicianName.trim());
+      if (pay.type && pay.type !== 'package' && (pay.technicianId || pay.technicianName?.trim())) {
+        const entry = ensure(pay.technicianId, pay.technicianName);
         entry.quickSalesCount += 1;
         entry.quickSalesAmount += pay.amount;
       }

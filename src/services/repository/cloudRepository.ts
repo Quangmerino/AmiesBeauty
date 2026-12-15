@@ -127,7 +127,18 @@ export class CloudRepository implements DataRepository {
   }
 
   async saveSettings(settings: AppSettings): Promise<void> {
-    await setDoc(doc(this.db, 'settings', 'main'), stripUndefined(settings));
+    const batch = writeBatch(this.db);
+    batch.set(doc(this.db, 'settings', 'main'), stripUndefined(settings));
+    batch.set(
+      doc(this.db, 'publicCatalog', 'contact', 'items', 'main'),
+      stripUndefined({
+        spaName: settings.spaName,
+        spaPhone: settings.spaPhone,
+        spaZaloPhone: settings.spaZaloPhone,
+        spaAddress: settings.spaAddress || '',
+      })
+    );
+    await batch.commit();
   }
 
   async listServices(): Promise<ServiceTemplate[]> {
@@ -230,6 +241,30 @@ export class CloudRepository implements DataRepository {
     batch.delete(doc(this.db, 'products', id));
     batch.delete(doc(this.db, 'publicCatalog', 'products', 'items', id));
     await batch.commit();
+  }
+
+  async cleanupPublicCatalog(
+    publishedServiceIds: string[],
+    publishedProductIds: string[]
+  ): Promise<number> {
+    const validServices = new Set(publishedServiceIds);
+    const validProducts = new Set(publishedProductIds);
+    const [pubServices, pubProducts] = await Promise.all([
+      getDocs(collection(this.db, 'publicCatalog', 'services', 'items')),
+      getDocs(collection(this.db, 'publicCatalog', 'products', 'items')),
+    ]);
+
+    const staleRefs: DocumentReference[] = [];
+    for (const d of pubServices.docs) {
+      if (!validServices.has(d.id)) staleRefs.push(d.ref);
+    }
+    for (const d of pubProducts.docs) {
+      if (!validProducts.has(d.id)) staleRefs.push(d.ref);
+    }
+    if (staleRefs.length > 0) {
+      await commitDeletes(this.db, staleRefs);
+    }
+    return staleRefs.length;
   }
 
   async listCustomers(): Promise<Customer[]> {
@@ -483,6 +518,15 @@ export class CloudRepository implements DataRepository {
 
     const sets: { ref: DocumentReference; data: Record<string, unknown> }[] = [
       { ref: doc(this.db, 'settings', 'main'), data: stripUndefined(cleanSettings) },
+      {
+        ref: doc(this.db, 'publicCatalog', 'contact', 'items', 'main'),
+        data: stripUndefined({
+          spaName: cleanSettings.spaName,
+          spaPhone: cleanSettings.spaPhone,
+          spaZaloPhone: cleanSettings.spaZaloPhone,
+          spaAddress: cleanSettings.spaAddress || '',
+        }),
+      },
     ];
 
     for (const s of payload.services ?? []) {

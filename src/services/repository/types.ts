@@ -41,6 +41,11 @@ export interface DataRepository {
   listProducts(): Promise<SpaProduct[]>;
   saveProduct(product: SpaProduct): Promise<void>;
   deleteProduct(id: string): Promise<void>;
+  /** Dọn các mục thừa trên publicCatalog không còn ở trạng thái hiển thị web */
+  cleanupPublicCatalog(
+    publishedServiceIds: string[],
+    publishedProductIds: string[]
+  ): Promise<number>;
 
   // Customers & Photos
   listCustomers(): Promise<Customer[]>;

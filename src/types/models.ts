@@ -127,6 +127,7 @@ export interface SessionLog {
   customerId: string;
   sessionNumber: number;
   date: string;
+  technicianId?: string;
   technicianName?: string;
   skinStatusNote: string;
   nextSuggestedDate?: string;
@@ -142,6 +143,7 @@ export interface PaymentRecord {
   customerName?: string;
   type?: PaymentType;
   itemName?: string;
+  technicianId?: string;
   technicianName?: string;
   amount: number;
   method: 'cash' | 'transfer';

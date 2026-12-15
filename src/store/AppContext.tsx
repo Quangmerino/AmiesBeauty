@@ -101,6 +101,10 @@ interface AppContextValue {
   deleteService: (id: string) => Promise<void>;
   saveProduct: (product: SpaProduct) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
+  cleanupPublicCatalog: (
+    publishedServiceIds: string[],
+    publishedProductIds: string[]
+  ) => Promise<number>;
   saveCustomer: (customer: Customer) => Promise<void>;
   deleteCustomer: (id: string) => Promise<void>;
   listCustomerPhotos: (customerId: string) => Promise<CustomerPhoto[]>;
@@ -568,13 +572,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       if (initialSession && pkg.usedSessions > 0) {
+        const techName = initialSession.technicianName?.trim() || undefined;
+        const matchedTech = techName
+          ? (settings.technicians || []).find((t) => t.name.trim() === techName)
+          : undefined;
         createdLog = {
           id: generateId('log'),
           packageId: pkg.id,
           customerId: pkg.customerId,
           sessionNumber: 1,
           date: pkg.purchasedAt,
-          technicianName: initialSession.technicianName?.trim() || undefined,
+          technicianId: matchedTech?.id,
+          technicianName: techName,
           skinStatusNote:
             initialSession.skinStatusNote?.trim() || 'Thực hiện buổi đầu tiên khi mở gói.',
           nextSuggestedDate: pkg.nextDueDate,
@@ -602,7 +611,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSessionLogs((prev) => sortLogs([created, ...prev]));
       }
     },
-    [repo, touchCustomerLastVisit]
+    [repo, touchCustomerLastVisit, settings.technicians]
   );
 
   const deletePackage = useCallback(
@@ -652,13 +661,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         status: isDone ? 'completed' : current.status === 'paused' ? 'active' : current.status,
       };
 
+      const techName = input.technicianName?.trim() || undefined;
+      const matchedTech = techName
+        ? (settings.technicians || []).find((t) => t.name.trim() === techName)
+        : undefined;
       const log: SessionLog = {
         id: generateId('log'),
         packageId: current.id,
         customerId: current.customerId,
         sessionNumber: nextUsed,
         date: input.date,
-        technicianName: input.technicianName?.trim() || undefined,
+        technicianId: matchedTech?.id,
+        technicianName: techName,
         skinStatusNote: input.skinStatusNote.trim(),
         nextSuggestedDate: computedNextDate,
         createdAt: new Date().toISOString(),
@@ -701,7 +715,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSessionLogs((prev) => sortLogs([log, ...prev]));
       return { pkg: updatedPkg, log };
     },
-    [repo, touchCustomerLastVisit]
+    [repo, touchCustomerLastVisit, settings.technicians]
   );
 
   const isLatestLogOfPackage = useCallback((log: SessionLog) => {
@@ -830,6 +844,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (input: QuickSaleInput): Promise<PaymentRecord> => {
       const amount = Math.round(Number(input.amount) || 0);
       if (amount <= 0) throw new Error('Số tiền phải lớn hơn 0.');
+      const techName = input.technicianName?.trim() || undefined;
+      const matchedTech = techName
+        ? (settings.technicians || []).find((t) => t.name.trim() === techName)
+        : undefined;
       const record: PaymentRecord = {
         id: generateId('pay'),
         type: input.type,
@@ -839,7 +857,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         paidAt: input.paidAt,
         customerId: input.customerId || undefined,
         customerName: input.customerName?.trim() || undefined,
-        technicianName: input.technicianName?.trim() || undefined,
+        technicianId: matchedTech?.id,
+        technicianName: techName,
         note: input.note?.trim() || undefined,
       };
       await repo.savePayment(record);
@@ -849,7 +868,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setPayments((prev) => sortPayments([record, ...prev]));
       return record;
     },
-    [repo, touchCustomerLastVisit]
+    [repo, touchCustomerLastVisit, settings.technicians]
   );
 
   const deletePayment = useCallback(
@@ -923,12 +942,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const exportData = useCallback(() => repo.exportAll(), [repo]);
 
+  const cleanupPublicCatalog = useCallback(
+    (publishedServiceIds: string[], publishedProductIds: string[]) =>
+      repo.cleanupPublicCatalog(publishedServiceIds, publishedProductIds),
+    [repo]
+  );
+
   const importData = useCallback(
     async (payload: ExportDataPayload) => {
       await repo.importAll(payload);
-      // Đồng bộ lại danh mục công khai theo trạng thái "Hiện web" trong file khôi phục
-      for (const s of payload.services ?? []) await repo.saveService(s);
-      for (const p of payload.products ?? []) await repo.saveProduct(p);
+      // Đồng bộ lại danh mục công khai theo trạng thái "Hiện web" trong file khôi phục và dọn mục thừa
+      const svcs = payload.services ?? [];
+      const prods = payload.products ?? [];
+      for (const s of svcs) await repo.saveService(s);
+      for (const p of prods) await repo.saveProduct(p);
+      await repo.cleanupPublicCatalog(
+        svcs.filter((s) => s.isPublished).map((s) => s.id),
+        prods.filter((p) => p.isPublished).map((p) => p.id)
+      );
       await loadCore();
     },
     [repo, loadCore]
@@ -964,6 +995,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         deleteService,
         saveProduct,
         deleteProduct,
+        cleanupPublicCatalog,
         saveCustomer,
         deleteCustomer,
         listCustomerPhotos,

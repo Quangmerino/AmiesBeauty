@@ -843,6 +843,11 @@ export function BookingAdminPage() {
         open={showForm}
         onClose={() => setShowForm(false)}
         busy={saving}
+        confirmCloseMessage={
+          !saving && (customerName.trim() || serviceName.trim() || note.trim())
+            ? 'Bạn có thông tin lịch hẹn chưa lưu. Đóng cửa sổ này?'
+            : undefined
+        }
         title={editing ? 'Chỉnh sửa lịch hẹn' : 'Tạo lịch hẹn mới'}
         footer={
           <div className="space-y-2">
