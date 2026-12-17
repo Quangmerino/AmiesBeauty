@@ -8,14 +8,20 @@
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
-    overflow-x: hidden;
   }
 
   body {
     background-color: #fffbf9;
     color: #2d2327;
-    overscroll-behavior-y: contain;
-    overflow-x: hidden;
+    /* Dùng clip thay vì hidden để KHÔNG tạo scroll container lồng nhau gây khựng cuộn trên iOS/Android */
+    overflow-x: clip;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  button,
+  a,
+  [role='button'] {
+    touch-action: manipulation;
   }
 
   /* Chống tràn layout trong flex/grid và chống Safari iOS tự phóng to khi chạm vào ô nhập */

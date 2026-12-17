@@ -8,7 +8,7 @@ interface CardProps {
 
 export function Card({ children, className = '', onClick }: CardProps) {
   const interactive = onClick
-    ? 'cursor-pointer active:scale-[0.99] transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-spa-rose/40'
+    ? 'cursor-pointer active:bg-spa-cream/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-spa-rose/40'
     : '';
   const handleKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!onClick) return;

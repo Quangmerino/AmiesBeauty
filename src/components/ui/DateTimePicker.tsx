@@ -84,7 +84,7 @@ export function DatePickerField({
         </p>
       )}
 
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      <div className="flex gap-1.5 overflow-x-auto touch-pan-x no-scrollbar pb-0.5">
         {chips.map((c) => {
           const active = c.iso === value;
           return (

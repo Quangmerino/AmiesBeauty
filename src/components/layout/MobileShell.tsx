@@ -23,7 +23,7 @@ export function MobileShell({
 
   return (
     <div className="min-h-[100dvh] bg-spa-cream flex flex-col items-center">
-      <header className="sticky top-0 z-30 w-full bg-spa-cream/95 backdrop-blur-md border-b border-spa-border safe-top">
+      <header className="sticky top-0 z-30 w-full bg-spa-cream border-b border-spa-border safe-top">
         <div className="max-w-lg mx-auto px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-spa-rose to-spa-rose-deep text-white flex items-center justify-center shadow-soft shrink-0">

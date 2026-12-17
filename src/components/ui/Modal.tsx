@@ -70,7 +70,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50"
       onClick={() => requestClose('backdrop')}
     >
       <div
@@ -99,11 +99,14 @@ export function Modal({
             <X className="w-5 h-5" />
           </button>
         </div>
-        <div className={`p-4 sm:p-5 overflow-y-auto overscroll-contain flex-1 min-w-0 space-y-4 ${footer ? '' : 'safe-bottom'}`}>
+        <div
+          className={`p-4 sm:p-5 overflow-y-auto overscroll-contain touch-pan-y flex-1 min-w-0 space-y-4 ${footer ? '' : 'safe-bottom'}`}
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
           {children}
         </div>
         {footer && (
-          <div className="px-4 sm:px-5 pt-3 pb-3 border-t border-spa-border bg-white/95 shrink-0 safe-bottom">
+          <div className="px-4 sm:px-5 pt-3 pb-3 border-t border-spa-border bg-white shrink-0 safe-bottom">
             {footer}
           </div>
         )}
