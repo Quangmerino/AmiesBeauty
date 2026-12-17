@@ -26,6 +26,7 @@ import type {
   ExportDataPayload,
   PaymentRecord,
   PaymentType,
+  ServiceCategory,
   ServiceTemplate,
   SessionLog,
   SpaAppointment,
@@ -56,6 +57,7 @@ export interface PaymentInput {
 
 export interface QuickSaleInput {
   type: Exclude<PaymentType, 'package'>;
+  serviceCategory?: ServiceCategory;
   itemName: string;
   amount: number;
   method: 'cash' | 'transfer';
@@ -851,6 +853,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const record: PaymentRecord = {
         id: generateId('pay'),
         type: input.type,
+        ...(input.type === 'single_service' && input.serviceCategory
+          ? { serviceCategory: input.serviceCategory }
+          : {}),
         itemName: input.itemName.trim(),
         amount,
         method: input.method,

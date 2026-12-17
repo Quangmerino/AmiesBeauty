@@ -17,11 +17,12 @@ import { useApp } from '../../store/AppContext';
 import type {
   Customer,
   PaymentType,
+  ServiceCategory,
   ServiceTemplate,
   SpaProduct,
   Technician,
 } from '../../types/models';
-import { formatVND, normalizeVietnamese } from '../../utils/format';
+import { CATEGORY_LABELS, formatVND, normalizeVietnamese } from '../../utils/format';
 import { getFriendlyErrorMessage } from '../../utils/errors';
 
 type SaleType = 'single_service' | 'product';
@@ -35,6 +36,7 @@ interface QuickSaleModalProps {
   technicians?: Technician[];
   onSave: (input: {
     type: Exclude<PaymentType, 'package'>;
+    serviceCategory?: ServiceCategory;
     itemName: string;
     amount: number;
     method: 'cash' | 'transfer';
@@ -68,6 +70,7 @@ export function QuickSaleModal({
   const { today } = useApp();
   const ids = {
     item: useId(),
+    category: useId(),
     amount: useId(),
     customer: useId(),
     tech: useId(),
@@ -75,6 +78,8 @@ export function QuickSaleModal({
   };
 
   const [type, setType] = useState<SaleType>('single_service');
+  const [serviceCategory, setServiceCategory] = useState<ServiceCategory>('skincare');
+  const [categoryTouched, setCategoryTouched] = useState(false);
   const [formError, setFormError] = useState('');
   const [itemName, setItemName] = useState('');
   const [amount, setAmount] = useState(0);
@@ -93,6 +98,8 @@ export function QuickSaleModal({
   useEffect(() => {
     if (!open) return;
     setType('single_service');
+    setServiceCategory('skincare');
+    setCategoryTouched(false);
     setItemName('');
     setAmount(0);
     setAmountTouched(false);
@@ -120,6 +127,7 @@ export function QuickSaleModal({
     setItemName('');
     setAmount(0);
     setAmountTouched(false);
+    setCategoryTouched(false);
     setFormError('');
   };
 
@@ -141,6 +149,11 @@ export function QuickSaleModal({
 
   const handleItemChange = (name: string) => {
     setItemName(name);
+    if (type === 'single_service' && !categoryTouched) {
+      const key = normalizeVietnamese(name);
+      const matched = services.find((s) => normalizeVietnamese(s.name) === key);
+      if (matched) setServiceCategory(matched.category);
+    }
     if (amountTouched) return;
     const price = findSuggestedPrice(name);
     if (price !== null) setAmount(price);
@@ -184,6 +197,7 @@ export function QuickSaleModal({
     try {
       await onSave({
         type,
+        serviceCategory: type === 'single_service' ? serviceCategory : undefined,
         itemName: itemName.trim(),
         amount,
         method,
@@ -267,6 +281,28 @@ export function QuickSaleModal({
             </datalist>
           )}
         </Field>
+
+        {type === 'single_service' && (
+          <Field
+            label="Nhóm dịch vụ (tính % chia sẻ KTV)"
+            htmlFor={ids.category}
+          >
+            <Select
+              id={ids.category}
+              value={serviceCategory}
+              onChange={(e) => {
+                setServiceCategory(e.target.value as ServiceCategory);
+                setCategoryTouched(true);
+              }}
+            >
+              {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
 
         <Field
           label="Số tiền (VNĐ)"

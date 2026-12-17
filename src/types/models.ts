@@ -76,10 +76,25 @@ export interface SpaAppointment {
   updatedAt: string;
 }
 
+export type TechnicianPayType = 'commission_only' | 'base_salary';
+
+export interface CommissionRule {
+  /** 'percent': % trên doanh thu; 'fixed': số tiền cố định mỗi buổi/lần */
+  mode: 'percent' | 'fixed';
+  value: number;
+}
+
 export interface Technician {
   id: string;
   name: string;
   role?: string;
+  /** 'commission_only': không ăn lương cứng (mức % cao hơn); 'base_salary': có lương cứng */
+  payType?: TechnicianPayType;
+  /** Lương cứng tham khảo / tháng (chỉ dùng khi payType === 'base_salary') */
+  baseSalary?: number;
+  /** Mức chia sẻ doanh thu theo từng nhóm dịch vụ */
+  commissionRules?: Partial<Record<ServiceCategory, CommissionRule>>;
+  /** Mức tour cố định/buổi mặc định (dự phòng khi nhóm dịch vụ chưa cài quy tắc riêng) */
   commissionPerSession?: number;
   active: boolean;
 }
@@ -142,6 +157,8 @@ export interface PaymentRecord {
   customerId?: string;
   customerName?: string;
   type?: PaymentType;
+  /** Nhóm dịch vụ cho khoản thu lẻ (để tính chia sẻ doanh thu KTV theo nhóm) */
+  serviceCategory?: ServiceCategory;
   itemName?: string;
   technicianId?: string;
   technicianName?: string;

@@ -44,11 +44,10 @@ import {
 } from '../utils/format';
 import { openZaloWithDebtReminder } from '../services/zaloService';
 import { getFriendlyErrorMessage } from '../utils/errors';
+import { buildKtvPeriodReport, PAY_TYPE_LABELS } from '../utils/commission';
 
 type PeriodFilter = 'today' | 'this_month' | 'last_month' | 'all';
 type FinanceTab = 'income' | 'expenses' | 'debt' | 'ktv';
-
-const UNASSIGNED_KTV = 'Chưa gắn KTV';
 
 /** Tiền tố tháng YYYY-MM tính từ ngày hôm nay (YYYY-MM-DD) */
 function getMonthPrefix(today: string, offsetMonths = 0): string {
@@ -56,8 +55,6 @@ function getMonthPrefix(today: string, offsetMonths = 0): string {
   const d = new Date(y, (m || 1) - 1 + offsetMonths, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
-
-type KtvStatus = 'active' | 'inactive' | 'unknown' | 'unassigned';
 
 export function FinancePage() {
   const {
@@ -277,76 +274,22 @@ export function FinancePage() {
     }
   };
 
-  // KTV / Technician performance summary in selected period (L28: ưu tiên technicianId, dự phòng theo tên)
-  const ktvStats = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        name: string;
-        sessions: number;
-        quickSalesCount: number;
-        quickSalesAmount: number;
-        commissionRate: number;
-        status: KtvStatus;
-      }
-    >();
-    const idToKey = new Map<string, string>();
+  // KTV / Technician revenue-sharing summary in selected period
+  const ktvStats = useMemo(
+    () =>
+      buildKtvPeriodReport(
+        settings.technicians || [],
+        filteredLogs,
+        filteredPayments,
+        packages
+      ),
+    [settings.technicians, filteredLogs, filteredPayments, packages]
+  );
 
-    for (const tech of settings.technicians || []) {
-      const key = tech.name.trim();
-      map.set(key, {
-        name: key,
-        sessions: 0,
-        quickSalesCount: 0,
-        quickSalesAmount: 0,
-        commissionRate: tech.commissionPerSession || 0,
-        status: tech.active ? 'active' : 'inactive',
-      });
-      idToKey.set(tech.id, key);
-    }
-
-    const ensure = (techId: string | undefined, rawName: string | undefined) => {
-      if (techId) {
-        const mappedKey = idToKey.get(techId);
-        if (mappedKey && map.has(mappedKey)) return map.get(mappedKey)!;
-      }
-      const name = rawName?.trim() || UNASSIGNED_KTV;
-      const existing = map.get(name);
-      if (existing) return existing;
-      const created = {
-        name,
-        sessions: 0,
-        quickSalesCount: 0,
-        quickSalesAmount: 0,
-        // KTV đã xóa / không rõ: không biết mức tour → tính 0đ
-        commissionRate: 0,
-        status: (name === UNASSIGNED_KTV ? 'unassigned' : 'unknown') as KtvStatus,
-      };
-      map.set(name, created);
-      return created;
-    };
-
-    for (const log of filteredLogs) {
-      ensure(log.technicianId, log.technicianName).sessions += 1;
-    }
-
-    for (const pay of filteredPayments) {
-      if (pay.type && pay.type !== 'package' && (pay.technicianId || pay.technicianName?.trim())) {
-        const entry = ensure(pay.technicianId, pay.technicianName);
-        entry.quickSalesCount += 1;
-        entry.quickSalesAmount += pay.amount;
-      }
-    }
-
-    return Array.from(map.values())
-      .filter(
-        (x) =>
-          x.sessions > 0 ||
-          x.quickSalesCount > 0 ||
-          (x.status === 'active' && x.commissionRate > 0)
-      )
-      .sort((a, b) => b.sessions - a.sessions);
-  }, [settings.technicians, filteredLogs, filteredPayments]);
+  const totalKtvCommission = useMemo(
+    () => ktvStats.reduce((sum, k) => sum + k.totalCommission, 0),
+    [ktvStats]
+  );
 
   const handleDeletePayment = async (pay: PaymentRecord) => {
     if (deletingId) return;
@@ -891,60 +834,139 @@ export function FinancePage() {
         </div>
       )}
 
-      {/* TAB: KTV / TECHNICIAN TOUR STATS */}
+      {/* TAB: KTV / TECHNICIAN REVENUE SHARE STATS */}
       {tab === 'ktv' && (
-        <div className={`space-y-2.5 transition ${financeLoading ? 'opacity-60' : ''}`}>
-          <div className="flex items-start gap-2 p-3 rounded-xl bg-spa-cream border border-spa-border text-xs text-spa-muted">
-            <Info className="w-4 h-4 shrink-0 mt-0.5 text-spa-rose-deep" />
-            <p className="leading-relaxed">
-              Tiền tour tính theo số buổi liệu trình (check-in) × mức tour/buổi cài trong
-              Cài đặt. Dịch vụ lẻ / bán hàng chỉ thống kê doanh số.
-            </p>
+        <div className={`space-y-3 transition ${financeLoading ? 'opacity-60' : ''}`}>
+          <div className="flex items-start justify-between gap-2 p-3 rounded-xl bg-spa-cream border border-spa-border text-xs text-spa-muted">
+            <div className="flex items-start gap-2 min-w-0">
+              <Info className="w-4 h-4 shrink-0 mt-0.5 text-spa-rose-deep" />
+              <p className="leading-relaxed">
+                Hoa hồng tính theo từng nhóm dịch vụ (% doanh thu hoặc tiền cố định/lần) từ cả
+                buổi liệu trình và dịch vụ lẻ. KTV có lương cứng áp dụng mức % thấp hơn.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="shrink-0"
+              onClick={() => navigate('/settings')}
+            >
+              Cài mức chia
+            </Button>
           </div>
+
+          {ktvStats.length > 0 && (
+            <Card className="grid grid-cols-2 gap-2 text-center bg-emerald-50/40 border-emerald-200/70">
+              <div className="min-w-0">
+                <p className="text-[11px] text-spa-muted">Tổng chia sẻ KTV</p>
+                <p className="text-base font-bold text-emerald-700 mt-0.5 truncate">
+                  {formatShortVND(totalKtvCommission)}
+                </p>
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] text-spa-muted">KTV có phát sinh</p>
+                <p className="text-base font-bold text-spa-plum mt-0.5">
+                  {ktvStats.length}
+                </p>
+              </div>
+            </Card>
+          )}
+
           {ktvStats.length === 0 ? (
             <EmptyState
               icon={<Users className="w-6 h-6" />}
               title="Chưa có dữ liệu KTV trong kỳ"
-              description="Thêm danh sách KTV trong Cài đặt và chọn KTV khi check-in buổi làm."
+              description="Thêm KTV và cài % chia sẻ doanh thu trong Cài đặt, sau đó chọn KTV khi check-in hoặc thu dịch vụ lẻ."
+              action={
+                <Button size="sm" onClick={() => navigate('/settings')}>
+                  Mở Cài đặt KTV
+                </Button>
+              }
             />
           ) : (
             ktvStats.map((k) => {
-              const estCommission = k.sessions * (k.commissionRate || 0);
+              const totalWork = k.sessionsCount + k.singleServiceCount;
+              const totalServiceRev = k.sessionRevenue + k.singleServiceRevenue;
               return (
-                <Card key={k.name} className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <h4 className="text-sm font-bold text-spa-plum truncate">{k.name}</h4>
+                <Card key={k.key} className="space-y-2.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h4 className="text-sm font-bold text-spa-plum truncate">{k.name}</h4>
+                        {k.status !== 'unknown' && k.status !== 'unassigned' && (
+                          <Badge variant={k.payType === 'commission_only' ? 'rose' : 'warning'}>
+                            {PAY_TYPE_LABELS[k.payType]}
+                          </Badge>
+                        )}
+                      </div>
                       {k.status === 'unknown' && (
-                        <p className="text-xs text-amber-700">Không còn trong danh sách</p>
+                        <p className="text-xs text-amber-700">Không còn trong danh sách KTV</p>
                       )}
                       {k.status === 'inactive' && (
                         <p className="text-xs text-spa-muted">Đã ẩn (nghỉ)</p>
                       )}
                     </div>
-                    <Badge variant="rose">{k.sessions} buổi làm</Badge>
+                    <Badge variant="rose">{totalWork} lượt làm</Badge>
                   </div>
+
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2 rounded-xl bg-spa-cream min-w-0">
-                      <p className="text-[11px] text-spa-muted">Dịch vụ lẻ / Bán hàng</p>
-                      <p className="font-bold text-spa-plum break-words">
-                        {k.quickSalesCount} đơn ({formatShortVND(k.quickSalesAmount)})
+                    <div className="p-2.5 rounded-xl bg-emerald-50 min-w-0">
+                      <p className="text-[11px] text-emerald-700">Chia sẻ doanh thu</p>
+                      <p className="text-sm font-bold text-emerald-700 break-words mt-0.5">
+                        {formatVND(k.totalCommission)}
                       </p>
-                    </div>
-                    <div className="p-2 rounded-xl bg-emerald-50 min-w-0">
-                      <p className="text-[11px] text-emerald-700">Tiền tour dự kiến</p>
-                      <p className="font-bold text-emerald-700 break-words">
-                        {formatVND(estCommission)}
-                      </p>
-                      {k.commissionRate <= 0 && k.status !== 'unassigned' && (
-                        <p className="text-[11px] text-spa-muted mt-0.5">
-                          {k.status === 'unknown'
-                            ? 'Không rõ mức tour → tạm tính 0đ'
-                            : 'Chưa cài mức tour → tính 0đ'}
+                      {k.baseSalary > 0 && (
+                        <p className="text-[11px] text-emerald-800/80 mt-0.5">
+                          + Lương cứng {formatShortVND(k.baseSalary)}
                         </p>
                       )}
                     </div>
+                    <div className="p-2.5 rounded-xl bg-spa-cream min-w-0">
+                      <p className="text-[11px] text-spa-muted">Doanh thu dịch vụ</p>
+                      <p className="text-sm font-bold text-spa-plum break-words mt-0.5">
+                        {formatShortVND(totalServiceRev)}
+                      </p>
+                      <p className="text-[11px] text-spa-muted mt-0.5">
+                        {k.sessionsCount} buổi gói • {k.singleServiceCount} lẻ
+                      </p>
+                    </div>
                   </div>
+
+                  {k.byCategory.length > 0 && (
+                    <div className="space-y-1.5 pt-2 border-t border-spa-border/70">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-spa-muted">
+                        Chi tiết theo nhóm dịch vụ
+                      </p>
+                      <div className="space-y-1">
+                        {k.byCategory.map((cat) => (
+                          <div
+                            key={cat.category}
+                            className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-spa-cream/60 text-xs"
+                          >
+                            <span className="font-medium text-spa-plum min-w-0 truncate">
+                              {cat.label} ({cat.count} lượt • {formatShortVND(cat.revenue)})
+                            </span>
+                            <span className="font-bold text-emerald-700 shrink-0">
+                              {formatVND(cat.commission)}{' '}
+                              <span className="font-normal text-spa-muted">({cat.ruleText})</span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {k.productSalesCount > 0 && (
+                    <p className="text-xs text-spa-muted pt-1 border-t border-spa-border/60">
+                      Bán mỹ phẩm: <strong className="text-spa-plum">{k.productSalesCount} đơn</strong> ({formatVND(k.productSalesAmount)})
+                    </p>
+                  )}
+
+                  {k.hasMissingRule && k.status !== 'unknown' && k.status !== 'unassigned' && (
+                    <p className="text-[11px] text-amber-700">
+                      Một số nhóm dịch vụ chưa cài mức chia → tạm tính 0đ. Bấm “Cài mức chia” để bổ sung.
+                    </p>
+                  )}
                 </Card>
               );
             })

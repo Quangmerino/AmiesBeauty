@@ -15,15 +15,18 @@ import {
   RefreshCw,
   Eye,
   EyeOff,
+  Pencil,
 } from 'lucide-react';
 import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
-import { Button, Field, FieldRow, IconButton, Input, MoneyInput } from '../components/ui/form';
+import { Button, Field, FieldRow, IconButton, Input } from '../components/ui/form';
+import { TechnicianFormModal } from '../components/settings/TechnicianFormModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
 import type { ExportDataPayload, Technician } from '../types/models';
-import { formatVND, generateId, isValidVNPhone, normalizeVietnamese } from '../utils/format';
+import { PAY_TYPE_LABELS, summarizeTechnicianRules } from '../utils/commission';
+import { formatShortVND, isValidVNPhone } from '../utils/format';
 import { getFriendlyErrorMessage } from '../utils/errors';
 
 export function SettingsPage() {
@@ -45,9 +48,6 @@ export function SettingsPage() {
     spaPhone: useId(),
     spaZalo: useId(),
     spaAddress: useId(),
-    techName: useId(),
-    techRole: useId(),
-    techCommission: useId(),
   };
 
   const [spaName, setSpaName] = useState(settings.spaName);
@@ -73,9 +73,8 @@ export function SettingsPage() {
     setInfoError('');
   };
 
-  const [techName, setTechName] = useState('');
-  const [techRole, setTechRole] = useState('KTV Chăm sóc da');
-  const [techCommission, setTechCommission] = useState(50000);
+  const [showTechModal, setShowTechModal] = useState(false);
+  const [editingTech, setEditingTech] = useState<Technician | undefined>(undefined);
   const [techBusyId, setTechBusyId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -133,38 +132,16 @@ export function SettingsPage() {
     setInfoError('');
   };
 
-  const handleAddTechnician = async (e?: FormEvent) => {
-    e?.preventDefault();
-    if (techBusyId) return;
-    const name = techName.trim();
-    if (!name) {
-      showToast('Vui lòng nhập tên Kỹ thuật viên.', 'error');
-      return;
-    }
-    if (technicians.some((t) => normalizeVietnamese(t.name) === normalizeVietnamese(name))) {
-      showToast(`Đã có KTV tên "${name}". Hãy đặt tên khác để thống kê không bị gộp.`, 'error');
-      return;
-    }
-    setTechBusyId('__new__');
-    try {
-      const nextTech: Technician = {
-        id: generateId('tech'),
-        name,
-        role: techRole.trim() || undefined,
-        commissionPerSession: Math.max(0, techCommission),
-        active: true,
-      };
-      await saveSettings({
-        ...settings,
-        technicians: [...technicians, nextTech],
-      });
-      setTechName('');
-      showToast(`Đã thêm KTV ${nextTech.name}`, 'success');
-    } catch (err) {
-      showToast(getFriendlyErrorMessage(err), 'error');
-    } finally {
-      setTechBusyId(null);
-    }
+  const handleSaveTechnician = async (nextTech: Technician) => {
+    const exists = technicians.some((t) => t.id === nextTech.id);
+    const nextList = exists
+      ? technicians.map((t) => (t.id === nextTech.id ? nextTech : t))
+      : [...technicians, nextTech];
+    await saveSettings({ ...settings, technicians: nextList });
+    showToast(
+      exists ? `Đã cập nhật KTV ${nextTech.name}` : `Đã thêm KTV ${nextTech.name}`,
+      'success'
+    );
   };
 
   const handleToggleTechnician = async (tech: Technician) => {
@@ -432,110 +409,103 @@ export function SettingsPage() {
 
       {/* Technicians (KTV) Management */}
       <Card className="space-y-3">
-        <div className="flex items-center gap-2">
-          <Users className="w-4 h-4 text-spa-rose shrink-0" />
-          <h2 className="text-sm font-bold text-spa-plum">
-            Đội ngũ Kỹ thuật viên ({technicians.length})
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Users className="w-4 h-4 text-spa-rose shrink-0" />
+            <h2 className="text-sm font-bold text-spa-plum truncate">
+              Đội ngũ Kỹ thuật viên ({technicians.length})
+            </h2>
+          </div>
+          <Button
+            size="sm"
+            leftIcon={<Plus className="w-4 h-4" />}
+            onClick={() => {
+              setEditingTech(undefined);
+              setShowTechModal(true);
+            }}
+          >
+            Thêm KTV
+          </Button>
         </div>
 
-        {technicians.length > 0 && (
+        {technicians.length === 0 ? (
+          <p className="text-xs text-spa-muted py-2">
+            Chưa có KTV nào. Bấm “Thêm KTV” để cài đặt chế độ lương và % chia sẻ doanh thu theo từng nhóm dịch vụ.
+          </p>
+        ) : (
           <div className="space-y-2">
-            {technicians.map((t) => (
-              <div
-                key={t.id}
-                className="p-2.5 rounded-xl bg-spa-cream border border-spa-border flex flex-wrap items-center justify-between gap-2"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="text-sm font-semibold text-spa-plum truncate max-w-full">
-                      {t.name}
-                    </p>
-                    <Badge variant={t.active ? 'success' : 'neutral'}>
-                      {t.active ? 'Đang làm' : 'Đã ẩn'}
-                    </Badge>
+            {technicians.map((t) => {
+              const payType = t.payType || 'commission_only';
+              return (
+                <div
+                  key={t.id}
+                  className="p-3 rounded-xl bg-spa-cream border border-spa-border space-y-2"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-sm font-semibold text-spa-plum truncate max-w-full">
+                          {t.name}
+                        </p>
+                        <Badge variant={t.active ? 'success' : 'neutral'}>
+                          {t.active ? 'Đang làm' : 'Đã ẩn'}
+                        </Badge>
+                        <Badge variant={payType === 'commission_only' ? 'rose' : 'warning'}>
+                          {PAY_TYPE_LABELS[payType]}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-spa-muted break-words">
+                        {t.role || 'Kỹ thuật viên'}
+                        {payType === 'base_salary' && t.baseSalary
+                          ? ` • Lương cứng ${formatShortVND(t.baseSalary)}`
+                          : ''}
+                      </p>
+                      <p className="text-xs font-medium text-spa-plum/90 break-words">
+                        {summarizeTechnicianRules(t)}
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-xs text-spa-muted break-words">
-                    {t.role || 'Kỹ thuật viên'}
-                    {t.commissionPerSession
-                      ? ` • Tour: ${formatVND(t.commissionPerSession)}/buổi`
-                      : ' • Chưa cài tour'}
-                  </p>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-spa-border/60">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      leftIcon={<Pencil className="w-3.5 h-3.5" />}
+                      onClick={() => {
+                        setEditingTech(t);
+                        setShowTechModal(true);
+                      }}
+                    >
+                      Sửa mức chia
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      loading={techBusyId === t.id}
+                      disabled={Boolean(techBusyId) && techBusyId !== t.id}
+                      leftIcon={t.active ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      onClick={() => handleToggleTechnician(t)}
+                    >
+                      {t.active ? 'Ẩn' : 'Bật lại'}
+                    </Button>
+                    <IconButton
+                      label={`Xóa KTV ${t.name}`}
+                      variant="danger"
+                      className="ml-auto"
+                      disabled={Boolean(techBusyId)}
+                      onClick={() => handleDeleteTechnician(t)}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </IconButton>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    loading={techBusyId === t.id}
-                    disabled={Boolean(techBusyId) && techBusyId !== t.id}
-                    leftIcon={t.active ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    onClick={() => handleToggleTechnician(t)}
-                  >
-                    {t.active ? 'Ẩn' : 'Bật lại'}
-                  </Button>
-                  <IconButton
-                    label={`Xóa KTV ${t.name}`}
-                    variant="danger"
-                    disabled={Boolean(techBusyId)}
-                    onClick={() => handleDeleteTechnician(t)}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </IconButton>
-                </div>
-              </div>
-            ))}
+              );
+            })}
             <p className="text-xs text-spa-muted">
-              KTV nghỉ làm: bấm “Ẩn” để giữ nguyên mức tour trong báo cáo lịch sử.
+              KTV nghỉ làm: bấm “Ẩn” để giữ nguyên mức chia doanh thu trong báo cáo lịch sử.
             </p>
           </div>
         )}
-
-        <form
-          onSubmit={handleAddTechnician}
-          noValidate
-          className="p-3 rounded-xl bg-spa-rose-soft/50 border border-spa-border space-y-3"
-        >
-          <p className="text-sm font-bold text-spa-plum">Thêm Kỹ thuật viên mới</p>
-          <FieldRow>
-            <Field label="Tên KTV" htmlFor={ids.techName} required>
-              <Input
-                id={ids.techName}
-                value={techName}
-                onChange={(e) => setTechName(e.target.value)}
-                placeholder="VD: KTV Lan"
-              />
-            </Field>
-            <Field label="Chuyên môn" htmlFor={ids.techRole}>
-              <Input
-                id={ids.techRole}
-                value={techRole}
-                onChange={(e) => setTechRole(e.target.value)}
-                placeholder="Chuyên môn..."
-              />
-            </Field>
-          </FieldRow>
-          <Field
-            label="Tiền tour / buổi (VNĐ)"
-            htmlFor={ids.techCommission}
-            hint="Tính theo số buổi liệu trình KTV thực hiện."
-          >
-            <MoneyInput
-              id={ids.techCommission}
-              value={techCommission}
-              onValueChange={setTechCommission}
-              placeholder="VD: 50.000"
-            />
-          </Field>
-          <Button
-            type="submit"
-            block
-            loading={techBusyId === '__new__'}
-            disabled={Boolean(techBusyId) && techBusyId !== '__new__'}
-            leftIcon={<Plus className="w-4 h-4" />}
-          >
-            Thêm Kỹ thuật viên
-          </Button>
-        </form>
       </Card>
 
       {/* Backup & Database Status */}
@@ -596,6 +566,14 @@ export function SettingsPage() {
       >
         Khóa / Đăng xuất cổng quản trị
       </Button>
+
+      <TechnicianFormModal
+        open={showTechModal}
+        onClose={() => setShowTechModal(false)}
+        initial={editingTech}
+        existingTechnicians={technicians}
+        onSave={handleSaveTechnician}
+      />
     </MobileShell>
   );
 }
