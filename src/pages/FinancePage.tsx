@@ -27,6 +27,7 @@ import { Button, IconButton, Input, Segmented, ToggleChip } from '../components/
 import { PaymentModal } from '../components/customer/PaymentModal';
 import { QuickSaleModal } from '../components/finance/QuickSaleModal';
 import { ExpenseModal } from '../components/finance/ExpenseModal';
+import { CreateDebtModal } from '../components/finance/CreateDebtModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
 import type { Customer, CustomerPackage, PaymentRecord } from '../types/models';
@@ -96,6 +97,7 @@ export function FinancePage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [showQuickSale, setShowQuickSale] = useState(false);
   const [showExpense, setShowExpense] = useState(false);
+  const [showCreateDebt, setShowCreateDebt] = useState(false);
   const [paymentPkg, setPaymentPkg] = useState<CustomerPackage | null>(null);
 
   useEffect(() => {
@@ -727,11 +729,26 @@ export function FinancePage() {
       {/* TAB: DEBT */}
       {tab === 'debt' && (
         <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              className="flex-1 min-w-[150px]"
+              leftIcon={<Plus className="w-4 h-4" />}
+              onClick={() => setShowCreateDebt(true)}
+            >
+              Tạo công nợ mới
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => navigate('/debts')}
+            >
+              Mở trang Công nợ
+            </Button>
+          </div>
           {debtList.length === 0 ? (
             <EmptyState
               icon={<CreditCard className="w-6 h-6" />}
               title="Không có công nợ"
-              description="Tất cả khách hàng đều đã tất toán đầy đủ."
+              description="Tất cả khách hàng đều đã tất toán đầy đủ hoặc bấm Tạo công nợ mới để ghi nhận."
             />
           ) : (
             <>
@@ -818,6 +835,11 @@ export function FinancePage() {
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                                <Badge variant={pkg.kind === 'debt' ? 'warning' : 'rose'}>
+                                  {pkg.kind === 'debt' ? 'Ghi nợ' : 'Gói liệu trình'}
+                                </Badge>
+                              </div>
                               <p className="text-xs font-semibold text-spa-plum truncate">
                                 {pkg.serviceName}
                               </p>
@@ -980,6 +1002,8 @@ export function FinancePage() {
           showToast('Đã ghi nhận thu nợ', 'success');
         }}
       />
+
+      <CreateDebtModal open={showCreateDebt} onClose={() => setShowCreateDebt(false)} />
     </MobileShell>
   );
 }

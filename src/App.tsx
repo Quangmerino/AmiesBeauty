@@ -20,6 +20,9 @@ const CustomerDetailPage = lazy(() =>
 const FinancePage = lazy(() =>
   import('./pages/FinancePage').then((m) => ({ default: m.FinancePage }))
 );
+const DebtsPage = lazy(() =>
+  import('./pages/DebtsPage').then((m) => ({ default: m.DebtsPage }))
+);
 const CatalogPage = lazy(() =>
   import('./pages/CatalogPage').then((m) => ({ default: m.CatalogPage }))
 );
@@ -54,6 +57,7 @@ export function App() {
                 <Route path="/customers" element={<CustomersPage />} />
                 <Route path="/customers/:id" element={<CustomerDetailPage />} />
                 <Route path="/finance" element={<FinancePage />} />
+                <Route path="/debts" element={<DebtsPage />} />
                 <Route path="/catalog" element={<CatalogPage />} />
                 <Route path="/news" element={<NewsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />

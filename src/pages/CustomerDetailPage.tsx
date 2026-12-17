@@ -35,6 +35,7 @@ import { CheckinModal } from '../components/customer/CheckinModal';
 import { PaymentModal } from '../components/customer/PaymentModal';
 import { PhotoCompareModal } from '../components/customer/PhotoCompareModal';
 import { CareCardModal } from '../components/customer/CareCardModal';
+import { CreateDebtModal } from '../components/finance/CreateDebtModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
 import type { CustomerPackage, CustomerPhoto, PaymentRecord, SessionLog } from '../types/models';
@@ -101,6 +102,7 @@ export function CustomerDetailPage() {
   const [paymentPkg, setPaymentPkg] = useState<CustomerPackage | null>(null);
   const [paymentNote, setPaymentNote] = useState<string | undefined>(undefined);
   const [showDebtPicker, setShowDebtPicker] = useState(false);
+  const [showCreateDebt, setShowCreateDebt] = useState(false);
   const [careCardPkg, setCareCardPkg] = useState<CustomerPackage | null>(null);
   const [showCompare, setShowCompare] = useState(false);
   const [previewPhoto, setPreviewPhoto] = useState<CustomerPhoto | null>(null);
@@ -146,6 +148,10 @@ export function CustomerDetailPage() {
   }, [id, listCustomerPhotos, loadCustomerHistory]);
 
   const custPackages = useMemo(() => packages.filter((p) => p.customerId === id), [packages, id]);
+  const custTreatmentPackages = useMemo(
+    () => custPackages.filter((p) => p.kind !== 'debt'),
+    [custPackages]
+  );
 
   const pkgById = useMemo(() => {
     const map = new Map<string, CustomerPackage>();
@@ -748,14 +754,14 @@ export function CustomerDetailPage() {
             Thêm gói dịch vụ mới
           </Button>
 
-          {custPackages.length === 0 ? (
+          {custTreatmentPackages.length === 0 ? (
             <EmptyState
               icon={<Sparkles className="w-6 h-6" />}
               title="Chưa có gói dịch vụ"
               description="Thêm gói liệu trình để theo dõi số buổi và chu kỳ nhắc lịch."
             />
           ) : (
-            custPackages.map((pkg) => {
+            custTreatmentPackages.map((pkg) => {
               const remaining = Math.max(0, pkg.totalSessions - pkg.usedSessions);
               const isLow = pkg.status === 'active' && remaining <= 2 && remaining > 0;
               const isOverdue =
@@ -988,6 +994,15 @@ export function CustomerDetailPage() {
               </div>
             )}
           </Card>
+
+          <Button
+            block
+            variant="secondary"
+            onClick={() => setShowCreateDebt(true)}
+            leftIcon={<Plus className="w-4 h-4 text-red-600" />}
+          >
+            Ghi công nợ mới cho khách
+          </Button>
 
           {custPackages.length === 0 ? (
             <EmptyState
@@ -1252,6 +1267,11 @@ export function CustomerDetailPage() {
           </div>
         )}
       </Modal>
+      <CreateDebtModal
+        open={showCreateDebt}
+        onClose={() => setShowCreateDebt(false)}
+        defaultCustomerId={customer.id}
+      />
     </MobileShell>
   );
 }

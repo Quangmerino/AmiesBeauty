@@ -174,6 +174,8 @@ export interface ExpenseRecord {
 export interface CustomerPackage {
   id: string;
   customerId: string;
+  /** 'package' (mặc định): gói liệu trình có số buổi; 'debt': khoản ghi nợ độc lập */
+  kind?: 'package' | 'debt';
   serviceName: string;
   category: ServiceCategory;
   cycleDays: number;
@@ -183,6 +185,8 @@ export interface CustomerPackage {
   paidAmount: number;
   purchasedAt: string;
   expiresAt?: string;
+  /** Hạn hẹn thanh toán công nợ (YYYY-MM-DD, tùy chọn) */
+  debtDueDate?: string;
   nextDueDate?: string;
   lastRemindedAt?: string;
   /** Tạm ẩn khỏi danh sách nhắc tới hết ngày này (không thay đổi nextDueDate thật) */

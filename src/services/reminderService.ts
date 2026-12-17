@@ -55,6 +55,7 @@ export function buildReminders(
   const items: ReminderItem[] = [];
 
   for (const pkg of packages) {
+    if (pkg.kind === 'debt') continue;
     if (pkg.status !== 'active' || !pkg.nextDueDate) continue;
     // L13: tạm ẩn tới hết ngày snoozedUntil - 1, không dựa vào việc đổi nextDueDate
     if (isPackageSnoozed(pkg, today)) continue;
@@ -165,6 +166,7 @@ export function buildLowSessionReminders(
   const customerMap = new Map(customers.map((c) => [c.id, c]));
   const items: LowSessionItem[] = [];
   for (const pkg of packages) {
+    if (pkg.kind === 'debt') continue;
     if (pkg.status !== 'active' || pkg.totalSessions <= 1) continue;
     const remaining = Math.max(0, pkg.totalSessions - pkg.usedSessions);
     if (remaining > 0 && remaining <= 2) {
@@ -186,7 +188,7 @@ export function buildInactiveCustomers(
   // L19: gói bảo lưu (paused) vẫn tính là "đang có gói" → không đưa vào danh sách
   const customerIdsWithPackage = new Set(
     packages
-      .filter((p) => p.status === 'active' || p.status === 'paused')
+      .filter((p) => p.kind !== 'debt' && (p.status === 'active' || p.status === 'paused'))
       .map((p) => p.customerId)
   );
   const items: InactiveCustomerItem[] = [];

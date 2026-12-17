@@ -68,7 +68,7 @@ function sortByDateTime(a: SpaAppointment, b: SpaAppointment): number {
 }
 
 function isUsablePackage(p: CustomerPackage): boolean {
-  return p.status === 'active' && p.totalSessions - p.usedSessions > 0;
+  return p.kind !== 'debt' && p.status === 'active' && p.totalSessions - p.usedSessions > 0;
 }
 
 function nowMinutes(): number {

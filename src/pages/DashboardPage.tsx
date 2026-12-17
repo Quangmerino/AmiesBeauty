@@ -25,6 +25,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Button } from '../components/ui/form';
 import { CustomerFormModal } from '../components/customer/CustomerFormModal';
 import { QuickSaleModal } from '../components/finance/QuickSaleModal';
+import { CreateDebtModal } from '../components/finance/CreateDebtModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
 import {
@@ -96,6 +97,7 @@ export function DashboardPage() {
   const [showReminded, setShowReminded] = useState(false);
   const [showAddCustomer, setShowAddCustomer] = useState(false);
   const [showQuickSale, setShowQuickSale] = useState(false);
+  const [showCreateDebt, setShowCreateDebt] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [contactedIds, setContactedIds] = useState<string[]>(() => loadDailyContacted(today));
 
@@ -126,7 +128,7 @@ export function DashboardPage() {
   );
 
   const activePackagesCount = useMemo(
-    () => validPackages.filter((p) => p.status === 'active').length,
+    () => validPackages.filter((p) => p.kind !== 'debt' && p.status === 'active').length,
     [validPackages]
   );
 
@@ -373,6 +375,20 @@ export function DashboardPage() {
       onClick: () => setShowQuickSale(true),
     },
     {
+      key: 'new_debt',
+      label: '+ Công nợ',
+      icon: <CreditCard className="w-5 h-5" />,
+      tone: 'bg-red-50 text-red-600',
+      onClick: () => setShowCreateDebt(true),
+    },
+    {
+      key: 'debts',
+      label: 'Quản lý nợ',
+      icon: <CreditCard className="w-5 h-5" />,
+      tone: 'bg-rose-50 text-rose-700',
+      onClick: () => navigate('/debts'),
+    },
+    {
       key: 'web',
       label: 'Web SP/DV',
       icon: <Globe className="w-5 h-5" />,
@@ -414,18 +430,18 @@ export function DashboardPage() {
           <p className="text-xs text-spa-muted">{activePackagesCount} gói đang chạy</p>
         </Card>
 
-        <Card onClick={() => navigate('/finance?tab=debt')} className="space-y-1 min-w-0">
+        <Card onClick={() => navigate('/debts')} className="space-y-1 min-w-0">
           <div className="flex items-center justify-between gap-1">
             <span className="text-xs font-medium text-spa-muted">Tổng công nợ</span>
             <CreditCard className="w-4 h-4 text-red-500 shrink-0" />
           </div>
           <p className="text-xl font-bold text-red-600 truncate">{formatShortVND(totalDebt)}</p>
-          <p className="text-xs text-spa-muted">Quản lý & thu nợ →</p>
+          <p className="text-xs text-spa-muted">Quản lý &amp; tạo nợ →</p>
         </Card>
       </div>
 
       {/* UX1: Quick Actions Bar */}
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         {quickActions.map((qa) => (
           <button
             key={qa.key}
@@ -671,6 +687,8 @@ export function DashboardPage() {
           showToast('Đã ghi nhận khoản thu mới');
         }}
       />
+
+      <CreateDebtModal open={showCreateDebt} onClose={() => setShowCreateDebt(false)} />
     </MobileShell>
   );
 }
