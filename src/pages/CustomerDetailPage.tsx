@@ -454,7 +454,7 @@ export function CustomerDetailPage() {
       }
     >
       {/* Quick Contact Bar */}
-      <Card className="grid grid-cols-4 gap-2">
+      <Card className="grid grid-cols-2 min-[380px]:grid-cols-4 gap-2">
         <a
           href={`tel:${customer.phone}`}
           className={`${CONTACT_TILE} bg-emerald-50 text-emerald-700 border-emerald-200`}

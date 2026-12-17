@@ -242,7 +242,7 @@ export function TimePickerField({
           {groups.map((g) => (
             <div key={g.title} className="space-y-2">
               <p className="text-xs font-bold uppercase tracking-wider text-spa-muted">{g.title}</p>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-3 min-[360px]:grid-cols-4 gap-2">
                 {g.items.map((slot) => {
                   const active = slot === value;
                   const past = isToday && slot < nowStr;

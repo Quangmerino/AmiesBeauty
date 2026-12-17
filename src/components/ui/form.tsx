@@ -331,7 +331,7 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={active}
             onClick={() => onChange(opt.value)}
-            className={`h-9 px-2 rounded-lg text-xs font-semibold truncate transition-colors ${
+            className={`h-9 px-1.5 min-[375px]:px-2 rounded-lg text-[11px] min-[375px]:text-xs font-semibold truncate transition-colors ${
               active
                 ? 'bg-white text-spa-rose-deep shadow-sm border border-spa-rose/30'
                 : 'text-spa-muted hover:text-spa-plum'

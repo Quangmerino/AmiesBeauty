@@ -480,7 +480,7 @@ export function DebtsPage() {
                       <Button
                         size="sm"
                         variant="success"
-                        className="flex-1 min-w-[130px]"
+                        className="flex-1 min-w-[140px]"
                         leftIcon={<CreditCard className="w-4 h-4" />}
                         onClick={() => setPaymentPkg(pkg)}
                       >
@@ -489,7 +489,7 @@ export function DebtsPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        className="flex-1 min-w-[130px] text-emerald-700"
+                        className="flex-1 min-w-[140px] text-emerald-700"
                         loading={settlingPkgId === pkg.id}
                         disabled={Boolean(settlingPkgId) && settlingPkgId !== pkg.id}
                         leftIcon={<CheckCircle2 className="w-4 h-4" />}

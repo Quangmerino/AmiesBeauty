@@ -400,7 +400,7 @@ export function DashboardPage() {
   return (
     <MobileShell title={settings.spaName} subtitle="Tổng quan vận hành hôm nay" showNewsShortcut>
       {/* KPI Grid */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
         <Card onClick={() => navigate('/bookings')} className="space-y-1 min-w-0">
           <div className="flex items-center justify-between gap-1">
             <span className="text-xs font-medium text-spa-muted">Lịch hẹn hôm nay</span>
@@ -441,7 +441,7 @@ export function DashboardPage() {
       </div>
 
       {/* UX1: Quick Actions Bar */}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 min-[340px]:grid-cols-3 gap-2">
         {quickActions.map((qa) => (
           <button
             key={qa.key}
