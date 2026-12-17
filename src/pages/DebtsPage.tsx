@@ -395,7 +395,7 @@ export function DebtsPage() {
                     {customer.fullName}
                   </p>
                   <p className="text-xs text-spa-muted truncate">
-                    {customer.phone} • {items.length} khoản còn nợ
+                    {customer.phone || 'Chưa có SĐT'} • {items.length} khoản còn nợ
                   </p>
                 </div>
                 <Badge variant="danger">Nợ {formatVND(custDebt)}</Badge>
@@ -406,6 +406,7 @@ export function DebtsPage() {
                   size="sm"
                   variant="outline"
                   className="flex-1 min-w-[120px] text-emerald-700"
+                  disabled={!customer.phone.trim()}
                   leftIcon={<Phone className="w-4 h-4" />}
                   onClick={() => {
                     window.location.href = `tel:${normalizePhone(customer.phone)}`;

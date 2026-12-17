@@ -200,7 +200,7 @@ export function CustomersPage() {
                     </div>
                     <p className="text-xs text-spa-muted flex items-center gap-1 mt-0.5">
                       <Phone className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{customer.phone}</span>
+                      <span className="truncate">{customer.phone || 'Chưa có SĐT'}</span>
                     </p>
                   </div>
                   <ChevronRight className="w-4 h-4 text-spa-muted shrink-0 mt-1" />
