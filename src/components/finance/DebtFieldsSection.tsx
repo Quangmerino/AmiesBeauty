@@ -162,25 +162,24 @@ export function DebtFieldsSection({
         </Field>
       )}
 
-      <FieldRow>
-        <DatePickerField
-          label="Ngày ghi nợ"
-          required
-          mode="past"
-          max={today}
-          value={value.purchasedAt}
-          onChange={(purchasedAt) => patch({ purchasedAt })}
+      <DatePickerField
+        label="Ngày ghi nợ"
+        required
+        mode="past"
+        max={today}
+        value={value.purchasedAt}
+        onChange={(purchasedAt) => patch({ purchasedAt })}
+      />
+
+      <Field label="Hạn hẹn trả (tùy chọn)" htmlFor={fid('due')}>
+        <Input
+          id={fid('due')}
+          type="date"
+          min={value.purchasedAt}
+          value={value.debtDueDate}
+          onChange={(e) => patch({ debtDueDate: e.target.value })}
         />
-        <Field label="Hạn hẹn trả (tùy chọn)" htmlFor={fid('due')}>
-          <Input
-            id={fid('due')}
-            type="date"
-            min={value.purchasedAt}
-            value={value.debtDueDate}
-            onChange={(e) => patch({ debtDueDate: e.target.value })}
-          />
-        </Field>
-      </FieldRow>
+      </Field>
 
       <Field label="Ghi chú" htmlFor={fid('note')}>
         <Textarea

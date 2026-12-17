@@ -6,12 +6,14 @@
   html {
     -webkit-tap-highlight-color: transparent;
     font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
   }
 
   body {
     background-color: #fffbf9;
     color: #2d2327;
     overscroll-behavior-y: contain;
+    overflow-x: hidden;
   }
 
   /* Chống tràn layout trong flex/grid và chống Safari iOS tự phóng to khi chạm vào ô nhập */
@@ -19,7 +21,15 @@
   select,
   textarea {
     min-width: 0;
+    width: 100%;
     max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  input[type='date'],
+  input[type='time'] {
+    -webkit-appearance: none;
+    appearance: none;
   }
 
   @media (max-width: 640px) {

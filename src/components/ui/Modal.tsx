@@ -80,7 +80,7 @@ export function Modal({
         aria-labelledby={titleId}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-xl border border-spa-border max-h-[92dvh] flex flex-col outline-none animate-in fade-in slide-in-from-bottom-4 duration-200"
+        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-xl border border-spa-border max-h-[92dvh] flex flex-col overflow-hidden outline-none animate-in fade-in slide-in-from-bottom-4 duration-200"
       >
         <div className="sm:hidden flex justify-center pt-2.5">
           <div className="w-10 h-1 rounded-full bg-spa-border" />
@@ -99,11 +99,11 @@ export function Modal({
             <X className="w-5 h-5" />
           </button>
         </div>
-        <div className={`p-5 overflow-y-auto overscroll-contain flex-1 space-y-4 ${footer ? '' : 'safe-bottom'}`}>
+        <div className={`p-4 sm:p-5 overflow-y-auto overscroll-contain flex-1 min-w-0 space-y-4 ${footer ? '' : 'safe-bottom'}`}>
           {children}
         </div>
         {footer && (
-          <div className="px-5 pt-3 pb-3 border-t border-spa-border bg-white/95 rounded-b-3xl shrink-0 safe-bottom">
+          <div className="px-4 sm:px-5 pt-3 pb-3 border-t border-spa-border bg-white/95 shrink-0 safe-bottom">
             {footer}
           </div>
         )}

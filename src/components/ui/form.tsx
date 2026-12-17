@@ -18,7 +18,7 @@ import { Loader2 } from 'lucide-react';
  */
 
 const CONTROL_BASE =
-  'block w-full min-w-0 h-11 px-3.5 rounded-xl border bg-white text-sm text-spa-plum placeholder:text-spa-muted/70 ' +
+  'block w-full min-w-0 h-11 px-3.5 rounded-xl border bg-white text-base sm:text-sm text-spa-plum placeholder:text-spa-muted/70 ' +
   'transition-colors focus:outline-none focus:ring-2 focus:ring-spa-rose/35 focus:border-spa-rose ' +
   'disabled:bg-stone-50 disabled:text-spa-muted disabled:cursor-not-allowed';
 
@@ -54,7 +54,7 @@ export function Field({
       {(label || action) && (
         <div className="flex items-center justify-between gap-2 min-h-[20px]">
           {label && (
-            <label htmlFor={htmlFor} className="text-xs font-semibold text-spa-plum">
+            <label htmlFor={htmlFor} className="text-xs font-semibold text-spa-plum leading-snug min-w-0 break-words">
               {label}
               {required && <span className="text-red-500 ml-0.5">*</span>}
             </label>
@@ -74,10 +74,14 @@ export function Field({
   );
 }
 
-/** Lưới 2 cột tự xuống 1 cột trên màn hình rất hẹp */
+/** Lưới 2 cột tự xuống 1 cột trên màn hình hẹp để tránh ép/đè ô nhập */
 export function FieldRow({ children, cols = 2 }: { children: ReactNode; cols?: 2 | 3 }) {
   return (
-    <div className={`grid gap-3 ${cols === 3 ? 'grid-cols-3' : 'grid-cols-1 min-[360px]:grid-cols-2'}`}>
+    <div
+      className={`grid gap-3 min-w-0 ${
+        cols === 3 ? 'grid-cols-3' : 'grid-cols-1 min-[400px]:grid-cols-2'
+      }`}
+    >
       {children}
     </div>
   );
@@ -96,7 +100,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 ) {
   if (leftIcon) {
     return (
-      <div className="relative min-w-0">
+      <div className="relative min-w-0 w-full">
         <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-spa-muted pointer-events-none">
           {leftIcon}
         </span>

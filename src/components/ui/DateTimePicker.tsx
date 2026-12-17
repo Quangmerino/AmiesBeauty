@@ -84,7 +84,7 @@ export function DatePickerField({
         </p>
       )}
 
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5">
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         {chips.map((c) => {
           const active = c.iso === value;
           return (
@@ -110,7 +110,7 @@ export function DatePickerField({
           type="button"
           onClick={openNative}
           aria-pressed={!isChipValue && Boolean(value)}
-          className={`relative shrink-0 w-[64px] h-14 rounded-xl border flex flex-col items-center justify-center transition-colors ${
+          className={`relative overflow-hidden shrink-0 w-[64px] h-14 rounded-xl border flex flex-col items-center justify-center transition-colors ${
             !isChipValue && value
               ? 'bg-spa-rose text-white border-spa-rose-deep shadow-soft'
               : 'bg-spa-cream text-spa-plum border-dashed border-spa-border'
@@ -125,7 +125,7 @@ export function DatePickerField({
             min={min}
             max={max}
             onChange={(e) => e.target.value && onChange(e.target.value)}
-            className="absolute inset-0 opacity-0 pointer-events-none"
+            className="absolute inset-0 w-full h-full opacity-0 pointer-events-none"
             tabIndex={-1}
             aria-hidden
           />
