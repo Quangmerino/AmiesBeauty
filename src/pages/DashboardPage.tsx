@@ -671,8 +671,8 @@ export function DashboardPage() {
         onSave={async (c) => {
           await saveCustomer(c);
           showToast('Đã thêm khách hàng mới');
-          navigate(`/customers/${c.id}`);
         }}
+        onAfterSave={(c) => navigate(`/customers/${c.id}`)}
       />
 
       <QuickSaleModal

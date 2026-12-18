@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { AlertTriangle, Camera, Check, CreditCard, Image as ImageIcon, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Image as ImageIcon, Plus, Receipt, Sparkles, Trash2, X } from 'lucide-react';
 import { Modal, ModalActions } from '../ui/Modal';
 import { FormErrorBanner } from '../ui/FormErrorBanner';
-import { DebtFieldsSection } from '../finance/DebtFieldsSection';
+import { InitialServiceSection } from './InitialServiceSection';
 import {
   Button,
   CheckboxRow,
@@ -24,11 +24,13 @@ import type {
   CustomerSource,
 } from '../../types/models';
 import {
-  buildDebtRecords,
-  createEmptyDebtDraft,
-  validateDebtDraft,
-  type DebtDraft,
-} from '../../utils/debt';
+  buildInitialServiceAction,
+  createEmptyInitialServiceDraft,
+  hasInitialServiceInput,
+  mapServiceGroupToCategory,
+  validateInitialServiceDraft,
+  type InitialServiceDraft,
+} from '../../utils/initialService';
 import {
   CUSTOMER_SERVICE_GROUPS,
   CUSTOMER_SERVICE_GROUP_MAP,
@@ -53,6 +55,8 @@ interface CustomerFormModalProps {
   initialPhotos?: CustomerPhoto[];
   existingCustomers?: Customer[];
   onSave: (customer: Customer) => Promise<void>;
+  /** Chạy sau khi lưu khách hàng + dịch vụ/thu chi ban đầu hoàn tất */
+  onAfterSave?: (customer: Customer) => void;
 }
 
 type ServiceDetails = Partial<Record<CustomerServiceGroup, CustomerServiceDetail>>;
@@ -115,11 +119,16 @@ export function CustomerFormModal({
   initial,
   existingCustomers = [],
   onSave,
+  onAfterSave,
 }: CustomerFormModalProps) {
-  const { services, products, today, savePackage } = useApp();
+  const { settings, services, products, today, savePackage, recordQuickSale } = useApp();
   const { showToast } = useToast();
   const isEditing = Boolean(initial);
   const uid = useId();
+  const activeTechs = useMemo(
+    () => (settings.technicians || []).filter((t) => t.active),
+    [settings.technicians]
+  );
 
   const [fullName, setFullName] = useState('');
   const [formError, setFormError] = useState('');
@@ -142,8 +151,10 @@ export function CustomerFormModal({
 
   // Chỉ dùng khi TẠO MỚI: ảnh mới chọn (context chỉ THÊM ảnh, không xóa)
   const [newPhotos, setNewPhotos] = useState<CustomerPhoto[]>([]);
-  const [hasInitialDebt, setHasInitialDebt] = useState(false);
-  const [debtDraft, setDebtDraft] = useState<DebtDraft>(() => createEmptyDebtDraft(today));
+  const [recordInitialService, setRecordInitialService] = useState(true);
+  const [initialServiceDraft, setInitialServiceDraft] = useState<InitialServiceDraft>(() =>
+    createEmptyInitialServiceDraft(today)
+  );
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -168,8 +179,14 @@ export function CustomerFormModal({
       setDeviceSettings(v.deviceSettings);
       setServiceDetails(v.serviceDetails);
       setNewPhotos([]);
-      setHasInitialDebt(false);
-      setDebtDraft(createEmptyDebtDraft(today));
+      setRecordInitialService(true);
+      setInitialServiceDraft(
+        createEmptyInitialServiceDraft(
+          today,
+          mapServiceGroupToCategory(v.serviceGroups[0]),
+          activeTechs[0]?.name || ''
+        )
+      );
       setCustomTag('');
       setFormError('');
       initialSnapshotRef.current = JSON.stringify(v);
@@ -198,7 +215,7 @@ export function CustomerFormModal({
     (currentSnapshot !== initialSnapshotRef.current ||
       newPhotos.length > 0 ||
       customTag.trim().length > 0 ||
-      (!isEditing && hasInitialDebt));
+      (!isEditing && recordInitialService && hasInitialServiceInput(initialServiceDraft)));
 
   const duplicateCustomer = useMemo(() => {
     const clean = normalizePhone(phone);
@@ -225,11 +242,20 @@ export function CustomerFormModal({
 
   const toggleServiceGroup = (key: CustomerServiceGroup) => {
     setServiceGroups((prev) => {
+      let next: CustomerServiceGroup[];
       if (prev.includes(key)) {
         if (prev.length === 1) return prev;
-        return prev.filter((item) => item !== key);
+        next = prev.filter((item) => item !== key);
+      } else {
+        next = [...prev, key];
       }
-      return [...prev, key];
+      if (!isEditing && !hasInitialServiceInput(initialServiceDraft)) {
+        setInitialServiceDraft((d) => ({
+          ...d,
+          category: mapServiceGroupToCategory(next[0]),
+        }));
+      }
+      return next;
     });
   };
 
@@ -318,10 +344,12 @@ export function CustomerFormModal({
     ) {
       return;
     }
-    if (!isEditing && hasInitialDebt) {
-      const debtErr = validateDebtDraft(debtDraft, today);
-      if (debtErr) {
-        fail(debtErr);
+    const shouldSaveInitialService =
+      !isEditing && recordInitialService && hasInitialServiceInput(initialServiceDraft);
+    if (shouldSaveInitialService) {
+      const svcErr = validateInitialServiceDraft(initialServiceDraft, today);
+      if (svcErr) {
+        fail(svcErr);
         return;
       }
     }
@@ -371,6 +399,7 @@ export function CustomerFormModal({
           id: generateId('cust'),
           ...editedFields,
           skinPhotos: newPhotos.length > 0 ? newPhotos : undefined,
+          lastVisitDate: shouldSaveInitialService ? initialServiceDraft.date : undefined,
           createdAt: now,
           updatedAt: now,
         };
@@ -378,27 +407,43 @@ export function CustomerFormModal({
     setSaving(true);
     try {
       await onSave(customer);
-      if (!isEditing && hasInitialDebt) {
+      if (shouldSaveInitialService) {
         try {
-          const { pkg, initialPayment, remainingDebt } = buildDebtRecords(
-            customer.id,
-            debtDraft,
-            services,
-            products
-          );
-          await savePackage(pkg, initialPayment);
+          const action = buildInitialServiceAction(customer, initialServiceDraft);
+          if (action.kind === 'quick_sale' && action.quickSale) {
+            await recordQuickSale(action.quickSale);
+            showToast(
+              `Đã ghi doanh thu ${formatVND(action.paidAmount)} cho ${customer.fullName}`,
+              'success'
+            );
+          } else if (action.pkg) {
+            await savePackage(action.pkg, action.initialPayment, action.initialSession);
+            if (action.paidAmount > 0 && action.remainingDebt > 0) {
+              showToast(
+                `Đã ghi thu ${formatVND(action.paidAmount)} và công nợ ${formatVND(action.remainingDebt)} cho ${customer.fullName}`,
+                'success'
+              );
+            } else if (action.remainingDebt > 0) {
+              showToast(
+                `Đã tự động ghi công nợ ${formatVND(action.remainingDebt)} cho ${customer.fullName}`,
+                'success'
+              );
+            } else if (action.paidAmount > 0) {
+              showToast(
+                `Đã tạo gói và ghi thu ${formatVND(action.paidAmount)} cho ${customer.fullName}`,
+                'success'
+              );
+            }
+          }
+        } catch (svcErr) {
           showToast(
-            `Đã tự động ghi công nợ ${formatVND(remainingDebt)} cho ${customer.fullName}`,
-            'success'
-          );
-        } catch (debtErr) {
-          showToast(
-            `Đã lưu hồ sơ khách nhưng chưa tạo được công nợ: ${getFriendlyErrorMessage(debtErr)}`,
+            `Đã lưu hồ sơ khách nhưng chưa tạo được dịch vụ/thu chi: ${getFriendlyErrorMessage(svcErr)}`,
             'error'
           );
         }
       }
       onClose();
+      onAfterSave?.(customer);
     } catch (err) {
       fail(getFriendlyErrorMessage(err));
     } finally {
@@ -516,6 +561,43 @@ export function CustomerFormModal({
             })}
           </div>
         </div>
+
+        {/* Dịch vụ & thanh toán hôm nay — chỉ khi tạo khách mới, tự động tạo thu nhập / công nợ */}
+        {!isEditing && (
+          <div className="p-3 rounded-2xl bg-spa-cream/60 border border-spa-border space-y-3">
+            <CheckboxRow
+              checked={recordInitialService}
+              onChange={(checked) => {
+                setRecordInitialService(checked);
+                if (formError) setFormError('');
+              }}
+            >
+              <span className="inline-flex items-center gap-1.5 font-semibold text-spa-plum">
+                <Receipt className="w-4 h-4 text-spa-rose-deep shrink-0" />
+                <span>Dịch vụ &amp; giá tiền sử dụng hôm nay</span>
+              </span>
+              <span className="block text-xs text-spa-muted mt-0.5">
+                Tự động cập nhật thống kê thu nhập và công nợ (nếu trả thiếu). Bỏ trống hoặc bỏ chọn nếu chỉ lưu hồ sơ.
+              </span>
+            </CheckboxRow>
+
+            {recordInitialService && (
+              <div className="pt-2.5 border-t border-spa-border/70">
+                <InitialServiceSection
+                  value={initialServiceDraft}
+                  onChange={setInitialServiceDraft}
+                  services={services}
+                  products={products}
+                  technicians={settings.technicians || []}
+                  today={today}
+                  onClearError={() => {
+                    if (formError) setFormError('');
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         <Field label="Lưu ý dị ứng / Chống chỉ định" htmlFor={fid('allergy')}>
           <Input
@@ -694,39 +776,6 @@ export function CustomerFormModal({
             );
           })}
         </div>
-
-        {/* Công nợ ban đầu — chỉ khi tạo khách mới, tự động tạo khoản nợ */}
-        {!isEditing && (
-          <div className="p-3 rounded-2xl bg-spa-cream/60 border border-spa-border space-y-3">
-            <CheckboxRow
-              checked={hasInitialDebt}
-              onChange={(checked) => {
-                setHasInitialDebt(checked);
-                if (formError) setFormError('');
-              }}
-            >
-              <span className="inline-flex items-center gap-1.5 font-semibold text-spa-plum">
-                <CreditCard className="w-4 h-4 text-red-500 shrink-0" />
-                <span>Khách có công nợ ban đầu (tự động tạo công nợ)</span>
-              </span>
-            </CheckboxRow>
-
-            {hasInitialDebt && (
-              <div className="pt-2 border-t border-spa-border/70">
-                <DebtFieldsSection
-                  value={debtDraft}
-                  onChange={setDebtDraft}
-                  services={services}
-                  products={products}
-                  today={today}
-                  onClearError={() => {
-                    if (formError) setFormError('');
-                  }}
-                />
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Photos — chỉ khi tạo mới. Khi sửa: quản lý ảnh tại mục Hình ảnh của hồ sơ (S1/L4) */}
         {isEditing ? (

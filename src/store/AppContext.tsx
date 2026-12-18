@@ -504,9 +504,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         : customer;
       await repo.saveCustomer(merged);
       const { skinPhotos: _photos, ...light } = merged;
-      setCustomers((prev) =>
-        sortCustomers([...prev.filter((c) => c.id !== customer.id), light])
-      );
+      const nextCustomers = sortCustomers([
+        ...customersRef.current.filter((c) => c.id !== customer.id),
+        light,
+      ]);
+      customersRef.current = nextCustomers;
+      setCustomers(nextCustomers);
     },
     [repo]
   );
