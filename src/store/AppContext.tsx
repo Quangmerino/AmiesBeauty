@@ -98,7 +98,7 @@ interface AppContextValue {
 
   loadFinanceHistory: (scope: FinanceLoadScope) => Promise<void>;
   loadCustomerHistory: (customerId: string) => Promise<void>;
-  saveSettings: (settings: AppSettings) => Promise<void>;
+  saveSettings: (settings: AppSettings | ((prev: AppSettings) => AppSettings)) => Promise<void>;
   saveService: (service: ServiceTemplate) => Promise<void>;
   deleteService: (id: string) => Promise<void>;
   saveProduct: (product: SpaProduct) => Promise<void>;
@@ -236,9 +236,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const deletedIdsRef = useRef<Set<string>>(new Set());
 
   // Refs luôn trỏ tới state mới nhất để tránh closure cũ khi thao tác liên tiếp
+  const settingsRef = useRef(settings);
   const packagesRef = useRef(packages);
   const customersRef = useRef(customers);
   const sessionLogsRef = useRef(sessionLogs);
+  settingsRef.current = settings;
   packagesRef.current = packages;
   customersRef.current = customers;
   sessionLogsRef.current = sessionLogs;
@@ -452,8 +454,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const saveSettings = useCallback(
-    async (next: AppSettings) => {
+    async (nextOrUpdater: AppSettings | ((prev: AppSettings) => AppSettings)) => {
+      const next =
+        typeof nextOrUpdater === 'function' ? nextOrUpdater(settingsRef.current) : nextOrUpdater;
       await repo.saveSettings(next);
+      settingsRef.current = next;
       setSettings(next);
     },
     [repo]

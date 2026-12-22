@@ -154,15 +154,16 @@ export function TechnicianFormModal({
       }
     }
 
+    const cleanRole = role.trim();
     const nextTech: Technician = {
       id: initial?.id || generateId('ktv'),
       name: cleanName,
-      role: role.trim() || undefined,
       payType,
-      baseSalary: payType === 'base_salary' && baseSalary > 0 ? baseSalary : undefined,
-      commissionRules: Object.keys(cleanedRules).length > 0 ? cleanedRules : undefined,
-      commissionPerSession: commissionPerSession > 0 ? commissionPerSession : undefined,
       active: initial ? initial.active : true,
+      ...(cleanRole ? { role: cleanRole } : {}),
+      ...(payType === 'base_salary' && baseSalary > 0 ? { baseSalary } : {}),
+      ...(Object.keys(cleanedRules).length > 0 ? { commissionRules: cleanedRules } : {}),
+      ...(commissionPerSession > 0 ? { commissionPerSession } : {}),
     };
 
     setSaving(true);

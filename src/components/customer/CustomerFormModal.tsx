@@ -564,7 +564,7 @@ export function CustomerFormModal({
 
         {/* Dịch vụ & thanh toán hôm nay — chỉ khi tạo khách mới, tự động tạo thu nhập / công nợ */}
         {!isEditing && (
-          <div className="p-3 rounded-2xl bg-spa-cream/60 border border-spa-border space-y-3">
+          <div className="min-w-0 p-3 rounded-2xl bg-spa-cream/60 border border-spa-border space-y-3">
             <CheckboxRow
               checked={recordInitialService}
               onChange={(checked) => {
@@ -582,7 +582,7 @@ export function CustomerFormModal({
             </CheckboxRow>
 
             {recordInitialService && (
-              <div className="pt-2.5 border-t border-spa-border/70">
+              <div className="min-w-0 pt-2.5 border-t border-spa-border/70">
                 <InitialServiceSection
                   value={initialServiceDraft}
                   onChange={setInitialServiceDraft}

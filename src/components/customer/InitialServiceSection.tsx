@@ -157,7 +157,7 @@ export function InitialServiceSection({
     (value.mode === 'package' && value.doFirstSessionNow);
 
   return (
-    <div className="space-y-3.5">
+    <div className="min-w-0 space-y-3.5">
       <Field label="Loại dịch vụ hôm nay">
         <Segmented<InitialServiceMode>
           ariaLabel="Loại dịch vụ hôm nay"
@@ -326,10 +326,10 @@ export function InitialServiceSection({
       {value.totalPrice > 0 && !paidOverTotal && (
         <>
           {remainingDebt === 0 ? (
-            <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800">
+            <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800 min-w-0">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Đã đóng đủ → tự động cộng thống kê thu nhập</span>
+                <span className="break-words">Đã đóng đủ → tự động cộng thống kê thu nhập</span>
               </span>
               <span className="font-bold text-emerald-700 shrink-0">
                 +{formatVND(value.paidAmount)}
@@ -337,28 +337,28 @@ export function InitialServiceSection({
             </div>
           ) : value.paidAmount > 0 ? (
             <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-800 min-w-0">
                   <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Ghi vào thống kê thu nhập</span>
+                  <span className="break-words">Ghi vào thống kê thu nhập</span>
                 </span>
-                <span className="font-bold text-emerald-700">+{formatVND(value.paidAmount)}</span>
+                <span className="font-bold text-emerald-700 shrink-0">+{formatVND(value.paidAmount)}</span>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-medium text-red-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-medium text-red-800 min-w-0">
                   <CreditCard className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                  <span>Tự động tạo công nợ còn lại</span>
+                  <span className="break-words">Tự động tạo công nợ còn lại</span>
                 </span>
-                <span className="font-bold text-red-600">{formatVND(remainingDebt)}</span>
+                <span className="font-bold text-red-600 shrink-0">{formatVND(remainingDebt)}</span>
               </div>
             </div>
           ) : (
-            <div className="p-2.5 rounded-xl bg-red-50/80 border border-red-200 flex items-center justify-between gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-red-800">
+            <div className="p-2.5 rounded-xl bg-red-50/80 border border-red-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-red-800 min-w-0">
                 <CreditCard className="w-4 h-4 text-red-500 shrink-0" />
-                <span>Chưa thanh toán → tự động tạo công nợ</span>
+                <span className="break-words">Chưa thanh toán → tự động tạo công nợ</span>
               </span>
-              <span className="font-bold text-red-600">{formatVND(remainingDebt)}</span>
+              <span className="font-bold text-red-600 shrink-0">{formatVND(remainingDebt)}</span>
             </div>
           )}
         </>
@@ -378,44 +378,43 @@ export function InitialServiceSection({
         </Field>
       )}
 
-      <FieldRow>
-        <DatePickerField
-          label="Ngày sử dụng"
-          required
-          mode="past"
-          max={today}
-          value={value.date}
-          onChange={(date) => patch({ date })}
-        />
-        {showTechnicianField && (
-          <Field
-            label={value.mode === 'product' ? 'Người bán (tùy chọn)' : 'KTV thực hiện (tùy chọn)'}
-            htmlFor={fid('tech')}
-          >
-            {activeTechs.length > 0 ? (
-              <Select
-                id={fid('tech')}
-                value={value.technicianName}
-                onChange={(e) => patch({ technicianName: e.target.value })}
-              >
-                <option value="">-- Chọn KTV --</option>
-                {activeTechs.map((t) => (
-                  <option key={t.id} value={t.name}>
-                    {t.name}
-                  </option>
-                ))}
-              </Select>
-            ) : (
-              <Input
-                id={fid('tech')}
-                value={value.technicianName}
-                onChange={(e) => patch({ technicianName: e.target.value })}
-                placeholder="VD: KTV Lan"
-              />
-            )}
-          </Field>
-        )}
-      </FieldRow>
+      <DatePickerField
+        label="Ngày sử dụng"
+        required
+        mode="past"
+        max={today}
+        value={value.date}
+        onChange={(date) => patch({ date })}
+      />
+
+      {showTechnicianField && (
+        <Field
+          label={value.mode === 'product' ? 'Người bán (tùy chọn)' : 'KTV thực hiện (tùy chọn)'}
+          htmlFor={fid('tech')}
+        >
+          {activeTechs.length > 0 ? (
+            <Select
+              id={fid('tech')}
+              value={value.technicianName}
+              onChange={(e) => patch({ technicianName: e.target.value })}
+            >
+              <option value="">-- Chọn KTV --</option>
+              {activeTechs.map((t) => (
+                <option key={t.id} value={t.name}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <Input
+              id={fid('tech')}
+              value={value.technicianName}
+              onChange={(e) => patch({ technicianName: e.target.value })}
+              placeholder="VD: KTV Lan"
+            />
+          )}
+        </Field>
+      )}
 
       {remainingDebt > 0 && value.totalPrice > 0 && (
         <Field label="Hạn hẹn trả nợ (tùy chọn)" htmlFor={fid('due')}>

@@ -109,13 +109,13 @@ export function SettingsPage() {
     }
     setSavingInfo(true);
     try {
-      await saveSettings({
-        ...settings,
+      await saveSettings((prev) => ({
+        ...prev,
         spaName: spaName.trim(),
         spaPhone: spaPhone.trim(),
         spaZaloPhone: spaZaloPhone.trim() || spaPhone.trim(),
         spaAddress: spaAddress.trim() || undefined,
-      });
+      }));
       setInfoDirty(false);
       showToast('Đã lưu thông tin Spa thành công', 'success');
     } catch (err) {
@@ -134,10 +134,14 @@ export function SettingsPage() {
 
   const handleSaveTechnician = async (nextTech: Technician) => {
     const exists = technicians.some((t) => t.id === nextTech.id);
-    const nextList = exists
-      ? technicians.map((t) => (t.id === nextTech.id ? nextTech : t))
-      : [...technicians, nextTech];
-    await saveSettings({ ...settings, technicians: nextList });
+    await saveSettings((prev) => {
+      const current = prev.technicians || [];
+      const alreadyExists = current.some((t) => t.id === nextTech.id);
+      const nextList = alreadyExists
+        ? current.map((t) => (t.id === nextTech.id ? nextTech : t))
+        : [...current, nextTech];
+      return { ...prev, technicians: nextList };
+    });
     showToast(
       exists ? `Đã cập nhật KTV ${nextTech.name}` : `Đã thêm KTV ${nextTech.name}`,
       'success'
@@ -148,10 +152,12 @@ export function SettingsPage() {
     if (techBusyId) return;
     setTechBusyId(tech.id);
     try {
-      const next = technicians.map((t) =>
-        t.id === tech.id ? { ...t, active: !t.active } : t
-      );
-      await saveSettings({ ...settings, technicians: next });
+      await saveSettings((prev) => ({
+        ...prev,
+        technicians: (prev.technicians || []).map((t) =>
+          t.id === tech.id ? { ...t, active: !t.active } : t
+        ),
+      }));
       showToast(
         tech.active ? `Đã ẩn KTV ${tech.name}` : `Đã bật lại KTV ${tech.name}`,
         'success'
@@ -174,8 +180,10 @@ export function SettingsPage() {
     if (!ok) return;
     setTechBusyId(tech.id);
     try {
-      const next = technicians.filter((t) => t.id !== tech.id);
-      await saveSettings({ ...settings, technicians: next });
+      await saveSettings((prev) => ({
+        ...prev,
+        technicians: (prev.technicians || []).filter((t) => t.id !== tech.id),
+      }));
       showToast(`Đã xóa KTV ${tech.name}`, 'success');
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');

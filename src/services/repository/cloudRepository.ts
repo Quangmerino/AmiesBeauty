@@ -32,18 +32,9 @@ import type {
 import { getFirebaseServices, hasFirebaseConfig } from '../firebase/config';
 import { DEFAULT_SERVICES, DEFAULT_SETTINGS } from './defaults';
 import type { DataRepository, WriteOp } from './types';
+import { stripUndefined } from '../../utils/firestore';
 
 export { hasFirebaseConfig as hasCloudConfig };
-
-function stripUndefined<T extends object>(obj: T): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined) {
-      out[k] = v;
-    }
-  }
-  return out;
-}
 
 const BATCH_LIMIT = 400;
 

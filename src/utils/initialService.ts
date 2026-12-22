@@ -5,7 +5,7 @@ import type {
   ServiceTemplate,
   SpaProduct,
 } from '../types/models';
-import { addDaysISO, generateId, normalizeVietnamese } from './format';
+import { addDaysISO, generateId, normalizeVietnamese } from './format.ts';
 
 export type InitialServiceMode = 'single_service' | 'package' | 'product';
 
