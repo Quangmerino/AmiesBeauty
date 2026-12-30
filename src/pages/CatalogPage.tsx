@@ -317,15 +317,13 @@ function PublishSwitch({
 
 export function CatalogPage() {
   const {
-    settings,
     services,
     products,
-    saveSettings,
     saveService,
     deleteService,
     saveProduct,
     deleteProduct,
-    cleanupPublicCatalog,
+    syncPublicCatalog,
   } = useApp();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -681,49 +679,12 @@ export function CatalogPage() {
   /** L29 + W5: đồng bộ toàn bộ + thông tin liên hệ + dọn mục thừa trên web */
   const handleSyncAllToWebsite = async () => {
     if (syncingAll || togglingId) return;
-    const tasks: { name: string; run: () => Promise<void> }[] = [
-      { name: 'Thông tin liên hệ Spa', run: () => saveSettings(settings) },
-      ...services.map((s) => ({ name: s.name, run: () => saveService(s) })),
-      ...products.map((p) => ({ name: p.name, run: () => saveProduct(p) })),
-    ];
     setSyncingAll(true);
-    const failures: { name: string; err: unknown }[] = [];
-    let cleaned = 0;
     try {
-      const results = await Promise.allSettled(tasks.map((t) => t.run()));
-      results.forEach((res, idx) => {
-        if (res.status === 'rejected') {
-          failures.push({ name: tasks[idx].name, err: res.reason });
-        }
-      });
-      try {
-        cleaned = await cleanupPublicCatalog(
-          services.filter((s) => s.isPublished).map((s) => s.id),
-          products.filter((p) => p.isPublished).map((p) => p.id)
-        );
-      } catch (err) {
-        failures.push({ name: 'Dọn mục thừa trên Web', err });
-      }
-      const okCount = tasks.length - failures.length;
-      if (failures.length === 0) {
-        showToast(
-          cleaned > 0
-            ? `Đã đồng bộ ${okCount}/${tasks.length} mục và dọn ${cleaned} mục thừa trên Website`
-            : `Đã đồng bộ ${okCount}/${tasks.length} mục lên Website`,
-          'success'
-        );
-      } else {
-        const names = failures
-          .slice(0, 3)
-          .map((f) => `"${f.name}"`)
-          .join(', ');
-        showToast(
-          `Đã đồng bộ ${Math.max(0, okCount)}/${tasks.length} mục. ${failures.length} mục lỗi: ${names}${
-            failures.length > 3 ? '...' : ''
-          } — ${getFriendlyErrorMessage(failures[0].err)}`,
-          'error'
-        );
-      }
+      const count = await syncPublicCatalog();
+      showToast(count ? 'Đã cập nhật ' + count + ' mục trên website.' : 'Danh mục website đã khớp.', 'success');
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error');
     } finally {
       setSyncingAll(false);
     }
@@ -781,7 +742,7 @@ export function CatalogPage() {
           }
           onClick={handleSyncAllToWebsite}
         >
-          {syncingAll ? 'Đang đồng bộ lên Website...' : 'Đồng bộ lại toàn bộ lên Website'}
+          {syncingAll ? 'Đang đồng bộ lên Website...' : 'Đồng bộ thay đổi lên Website'}
         </Button>
       </Card>
 

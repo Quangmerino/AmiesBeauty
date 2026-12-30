@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Modal, ModalActions } from '../ui/Modal';
 import { FormErrorBanner } from '../ui/FormErrorBanner';
 import { DatePickerField } from '../ui/DateTimePicker';
@@ -13,16 +13,16 @@ import {
   ToggleChip,
 } from '../ui/form';
 import { useToast } from '../ui/Toast';
+import type { QuickSaleInput } from '../../utils/customerWrites';
 import { useApp } from '../../store/AppContext';
 import type {
   Customer,
-  PaymentType,
   ServiceCategory,
   ServiceTemplate,
   SpaProduct,
   Technician,
 } from '../../types/models';
-import { CATEGORY_LABELS, formatVND, normalizeVietnamese } from '../../utils/format';
+import { CATEGORY_LABELS, formatVND, generateId, normalizeVietnamese } from '../../utils/format';
 import { getFriendlyErrorMessage } from '../../utils/errors';
 
 type SaleType = 'single_service' | 'product';
@@ -34,18 +34,7 @@ interface QuickSaleModalProps {
   services: ServiceTemplate[];
   products?: SpaProduct[];
   technicians?: Technician[];
-  onSave: (input: {
-    type: Exclude<PaymentType, 'package'>;
-    serviceCategory?: ServiceCategory;
-    itemName: string;
-    amount: number;
-    method: 'cash' | 'transfer';
-    paidAt: string;
-    customerId?: string;
-    customerName?: string;
-    technicianName?: string;
-    note?: string;
-  }) => Promise<void>;
+  onSave: (input: QuickSaleInput) => Promise<void>;
 }
 
 const AMOUNT_PRESETS = [
@@ -91,12 +80,14 @@ export function QuickSaleModal({
   const [customerName, setCustomerName] = useState('');
   const [technicianName, setTechnicianName] = useState('');
   const [note, setNote] = useState('');
+  const paymentId = useRef('');
   const [saving, setSaving] = useState(false);
 
   const activeTechs = technicians.filter((t) => t.active);
 
   useEffect(() => {
     if (!open) return;
+    paymentId.current = generateId('pay');
     setType('single_service');
     setServiceCategory('skincare');
     setCategoryTouched(false);
@@ -196,6 +187,7 @@ export function QuickSaleModal({
     setSaving(true);
     try {
       await onSave({
+        paymentId: paymentId.current,
         type,
         serviceCategory: type === 'single_service' ? serviceCategory : undefined,
         itemName: itemName.trim(),

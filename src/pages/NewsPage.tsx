@@ -5,12 +5,13 @@ import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Button, Input, ToggleChip } from '../components/ui/form';
+import { normalizeNews } from '../utils/news';
 import type { NewsArticle } from '../types/models';
 import { formatDateVN, normalizeVietnamese } from '../utils/format';
 
 type NewsFilter = 'all' | 'dermatology' | 'nail' | 'lash' | 'saved';
 
-const BOOKMARKS_KEY = 'amies_news_bookmarks';
+const BOOKMARKS_KEY = 'amies_news_bookmarks_v2';
 
 type CategoryMeta = { label: string; badge: 'rose' | 'warning' | 'success' | 'neutral' };
 
@@ -51,19 +52,19 @@ export function NewsPage() {
     let active = true;
     const rawNewsUrl =
       'https://raw.githubusercontent.com/Quangmerino/AmiesBeauty/main/public/data/news.json';
-    fetch(rawNewsUrl)
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
-      .catch(() => fetch('./data/news.json').then((res) => res.json()))
-      .then((data) => {
-        if (!active) return;
-        const list: NewsArticle[] = Array.isArray(data?.articles)
-          ? data.articles.filter(
-              (a: Partial<NewsArticle> | null) => a && typeof a.id === 'string' && a.title
-            )
-          : [];
+    const load = async (url: string) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      const list = normalizeNews(data?.articles);
+      if (!list.length) throw new Error('Không có bài hợp lệ');
+      if (active) {
         setArticles(list);
-        setUpdatedAt(typeof data?.updatedAt === 'string' ? data.updatedAt : '');
-      })
+        setUpdatedAt(typeof data.updatedAt === 'string' ? data.updatedAt : '');
+      }
+    };
+    load(rawNewsUrl)
+      .catch(() => active ? load('./data/news.json') : undefined)
       .catch(() => {
         if (active) setArticles([]);
       })

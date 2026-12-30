@@ -1,6 +1,6 @@
 import { differenceInCalendarDays, parseISO } from 'date-fns';
 import type { Customer, CustomerPackage, SpaAppointment } from '../types/models';
-import { normalizePhone, todayISO } from '../utils/format';
+import { normalizePhone, todayISO } from '../utils/format.ts';
 
 export type ReminderGroup = 'overdue' | 'today' | 'upcoming';
 
@@ -12,7 +12,7 @@ export interface ReminderItem {
   customer: Customer;
   pkg: CustomerPackage;
   remainingSessions: number;
-  hasPlannedAppointment: boolean;
+  appointmentScope: 'package' | 'customer' | null;
   remindedToday: boolean;
 }
 
@@ -51,7 +51,27 @@ export function buildReminders(
   today: string = todayISO()
 ): ReminderItem[] {
   const customerMap = new Map<string, Customer>(customers.map((c) => [c.id, c]));
-  const plannedAppts = appointments.filter((a) => a.status === 'planned' && a.date >= today);
+  const packageOwners = new Map(packages.map(p => [p.id, p.customerId]));
+  const uniquePhones = new Map<string, string | null>();
+  const bookedPackages = new Set<string>();
+  const unassignedCustomers = new Set<string>();
+  if (appointments.length) {
+    for (const c of customers) {
+      const phone = normalizePhone(c.phone);
+      if (phone) uniquePhones.set(phone, uniquePhones.has(phone) ? null : c.id);
+    }
+  }
+  for (const a of appointments) {
+    if (a.status !== 'planned' || a.date < today) continue;
+    if (a.packageId) {
+      const owner = packageOwners.get(a.packageId);
+      if (owner && (!a.customerId || owner === a.customerId)) bookedPackages.add(a.packageId);
+      continue;
+    }
+    // Chỉ suy ra khách theo số điện thoại nếu có đúng một hồ sơ.
+    const customerId = a.customerId || uniquePhones.get(normalizePhone(a.customerPhone || ''));
+    if (customerId) unassignedCustomers.add(customerId);
+  }
   const items: ReminderItem[] = [];
 
   for (const pkg of packages) {
@@ -66,23 +86,12 @@ export function buildReminders(
     if (!customer) continue;
 
     const daysDiff = diffDays(pkg.nextDueDate, today);
-    if (daysDiff > 3) continue;
+    if (!Number.isFinite(daysDiff) || daysDiff > 3) continue;
 
     let group: ReminderGroup = 'today';
     if (daysDiff < 0) group = 'overdue';
     else if (daysDiff === 0) group = 'today';
     else group = 'upcoming';
-
-    const cleanPhone = normalizePhone(customer.phone);
-    const hasPlannedAppointment = plannedAppts.some(
-      (a) =>
-        a.packageId === pkg.id ||
-        a.customerId === customer.id ||
-        (!a.customerId &&
-          a.customerPhone &&
-          cleanPhone &&
-          normalizePhone(a.customerPhone) === cleanPhone)
-    );
 
     items.push({
       id: `${pkg.id}_${pkg.nextDueDate}`,
@@ -92,7 +101,8 @@ export function buildReminders(
       customer,
       pkg,
       remainingSessions: remaining,
-      hasPlannedAppointment,
+      appointmentScope: bookedPackages.has(pkg.id) ? 'package'
+        : unassignedCustomers.has(customer.id) ? 'customer' : null,
       remindedToday: pkg.lastRemindedAt === today,
     });
   }
@@ -109,9 +119,17 @@ export function countDueToday(
   packages: CustomerPackage[],
   today: string = todayISO()
 ): number {
-  return buildReminders(customers, packages, [], today).filter(
-    (r) => r.daysDiff <= 0 && !r.remindedToday
-  ).length;
+  return reminderSummary(buildReminders(customers, packages, [], today)).due;
+}
+
+export function reminderSummary(items: ReminderItem[]) {
+  const pending = items.filter(item => !item.remindedToday);
+  return {
+    pending,
+    customers: new Set(pending.map(item => item.customer.id)).size,
+    due: pending.filter(item => item.daysDiff <= 0).length,
+    reminded: items.length - pending.length,
+  };
 }
 
 function isLeapYear(y: number): boolean {

@@ -1,3 +1,5 @@
+import { useClockMinutes } from '../utils/useClockMinutes';
+import { isOverdueAppointment } from '../utils/appointmentTime';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -33,17 +35,18 @@ import {
   buildInactiveCustomers,
   buildLowSessionReminders,
   buildReminders,
-  countDueToday,
+  reminderSummary,
   type ReminderGroup,
   type ReminderItem,
 } from '../services/reminderService';
 import {
+  zaloFeedback,
   openZaloWithBirthday,
   openZaloWithReminder,
   openZaloWithRenewal,
   openZaloWithWinback,
 } from '../services/zaloService';
-import { addDaysISO, formatDateVN, formatShortVND } from '../utils/format';
+import { normalizePhone, addDaysISO, formatDateVN, formatShortVND } from '../utils/format';
 import { getFriendlyErrorMessage } from '../utils/errors';
 
 const CONTACTED_PREFIX = 'amies_contacted_';
@@ -128,7 +131,7 @@ export function DashboardPage() {
   );
 
   const activePackagesCount = useMemo(
-    () => validPackages.filter((p) => p.kind !== 'debt' && p.status === 'active').length,
+    () => validPackages.filter((p) => p.kind !== 'debt' && p.status === 'active' && p.usedSessions < p.totalSessions).length,
     [validPackages]
   );
 
@@ -142,9 +145,10 @@ export function DashboardPage() {
     [payments, today]
   );
 
+  const clockMinutes = useClockMinutes(today);
   const todayAppointmentsCount = useMemo(
-    () => appointments.filter((a) => a.date === today && a.status === 'planned').length,
-    [appointments, today]
+    () => appointments.filter((a) => a.date <= today && a.status === 'planned' && !isOverdueAppointment(a, today, clockMinutes)).length,
+    [appointments, today, clockMinutes]
   );
 
   const allReminders = useMemo(
@@ -152,20 +156,9 @@ export function DashboardPage() {
     [customers, validPackages, appointments, today]
   );
 
-  // L20: cùng bộ đếm với badge tab "Tổng quan"
-  const dueTodayCount = useMemo(
-    () => countDueToday(customers, validPackages, today),
-    [customers, validPackages, today]
-  );
-
-  const pendingReminders = useMemo(
-    () => allReminders.filter((r) => !r.remindedToday),
-    [allReminders]
-  );
-
+  const { pending: pendingReminders, due: dueTodayCount, customers: pendingCustomers,
+    reminded: remindedTodayCount } = useMemo(() => reminderSummary(allReminders), [allReminders]);
   const visibleReminders = showReminded ? allReminders : pendingReminders;
-
-  const remindedTodayCount = allReminders.length - pendingReminders.length;
 
   const grouped = useMemo(
     () => ({
@@ -177,8 +170,9 @@ export function DashboardPage() {
   );
 
   const birthdays = useMemo(
-    () => buildBirthdayReminders(customers, 14, today),
-    [customers, today]
+    () => buildBirthdayReminders(customers, 14, today)
+      .filter(item => !contactedIds.includes(`bday_${item.customer.id}`)),
+    [customers, today, contactedIds]
   );
 
   const lowSessionList = useMemo(
@@ -221,13 +215,7 @@ export function DashboardPage() {
         dueDate: item.dueDate,
       });
       const copied = await copiedPromise;
-      await markPackageReminded(item.pkg.id);
-      showToast(
-        copied
-          ? 'Đã copy tin nhắn, đánh dấu đã nhắc & mở Zalo'
-          : 'Đã mở Zalo & đánh dấu đã nhắc (chưa copy được tin nhắn)',
-        copied ? 'success' : 'info'
-      );
+      showToast(zaloFeedback(copied), copied ? 'success' : 'info');
     });
 
   const handleMarkReminded = (item: ReminderItem) =>
@@ -253,7 +241,7 @@ export function DashboardPage() {
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 px-1">
           <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">{title}</h3>
-          <Badge variant={badgeVariant}>{items.length} khách</Badge>
+          <Badge variant={badgeVariant}>{items.length} gói</Badge>
         </div>
         {items.map((item) => (
           <Card
@@ -270,7 +258,10 @@ export function DashboardPage() {
                     {item.customer.fullName}
                   </h4>
                   {item.remindedToday && <Badge variant="success">Đã nhắc</Badge>}
-                  {item.hasPlannedAppointment && <Badge variant="rose">Đã có lịch</Badge>}
+                  {item.appointmentScope === 'package' && <Badge variant="rose">Gói đã có lịch</Badge>}
+                  {item.appointmentScope === 'customer' && (
+                    <Badge variant="neutral">Khách có lịch chưa gắn gói</Badge>
+                  )}
                 </div>
                 <p className="text-xs text-spa-muted break-words">
                   {item.pkg.serviceName} • Còn{' '}
@@ -296,7 +287,9 @@ export function DashboardPage() {
                 variant="outline"
                 leftIcon={<Phone className="w-4 h-4 text-emerald-600" />}
                 onClick={() => {
-                  window.location.href = `tel:${item.customer.phone}`;
+                  const phone = normalizePhone(item.customer.phone);
+                  if (!phone) return showToast('Khách chưa có số điện thoại.', 'info');
+                  window.location.href = `tel:${phone}`;
                 }}
               >
                 Gọi
@@ -489,27 +482,30 @@ export function DashboardPage() {
                     </strong>
                   </p>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="shrink-0"
-                  leftIcon={<MessageCircle className="w-4 h-4 text-sky-600" />}
-                  onClick={() =>
-                    runAction(`bday_${customer.id}`, async () => {
-                      const copied = await openZaloWithBirthday({
-                        spaName: settings.spaName,
-                        customerName: customer.fullName,
-                        phone: customer.phone,
-                      });
-                      showToast(
-                        copied ? 'Đã copy lời chúc sinh nhật & mở Zalo' : 'Đã mở Zalo',
-                        copied ? 'success' : 'info'
-                      );
-                    })
-                  }
-                >
-                  Chúc
-                </Button>
+                <div className="flex shrink-0 flex-col gap-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    leftIcon={<MessageCircle className="w-4 h-4 text-sky-600" />}
+                    onClick={() =>
+                      runAction(`bday_${customer.id}`, async () => {
+                        const copied = await openZaloWithBirthday({
+                          spaName: settings.spaName,
+                          customerName: customer.fullName,
+                          phone: customer.phone,
+                        });
+                        showToast(
+                          zaloFeedback(copied),
+                          copied ? 'success' : 'info'
+                        );
+                      })
+                    }
+                  >
+                    Chúc
+                  </Button>
+                  <Button size="sm" variant="soft" onClick={() => markDailyContacted(`bday_${customer.id}`)}>Đã liên hệ</Button>
+                </div>
               </div>
             ))}
           </div>
@@ -521,10 +517,10 @@ export function DashboardPage() {
         <div className="flex items-start justify-between gap-2 px-1">
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-spa-plum">
-              Cần nhắc ({pendingReminders.length})
+              Cần nhắc {pendingCustomers} khách · {pendingReminders.length} gói
             </h2>
             <span className="text-xs text-spa-muted">
-              Hôm nay: <strong className="text-spa-rose-deep">{dueTodayCount}</strong> · theo chu kỳ
+              Đến hạn hoặc quá hạn <strong className="text-spa-rose-deep">{dueTodayCount}</strong> gói
               liệu trình
             </span>
           </div>
@@ -541,7 +537,7 @@ export function DashboardPage() {
             title="Tuyệt vời! Hôm nay không còn khách cần nhắc"
             description={
               remindedTodayCount > 0
-                ? `Bạn đã nhắc ${remindedTodayCount} khách trong hôm nay.`
+                ? `Bạn đã nhắc ${remindedTodayCount} gói trong hôm nay.`
                 : 'Các khách hàng đều đang đúng chu kỳ chăm sóc.'
             }
           />
@@ -581,30 +577,32 @@ export function DashboardPage() {
                     {pkg.serviceName} • Còn <strong>{remainingSessions} buổi</strong>
                   </p>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="shrink-0"
-                  leftIcon={<MessageCircle className="w-4 h-4 text-sky-600" />}
-                  onClick={() =>
-                    runAction(`renew_${pkg.id}`, async () => {
-                      const copied = await openZaloWithRenewal({
-                        spaName: settings.spaName,
-                        customerName: customer.fullName,
-                        phone: customer.phone,
-                        serviceName: pkg.serviceName,
-                        remainingSessions,
-                      });
-                      markDailyContacted(`renew_${pkg.id}`);
-                      showToast(
-                        copied ? 'Đã copy tin nhắn gia hạn & mở Zalo' : 'Đã mở Zalo',
-                        copied ? 'success' : 'info'
-                      );
-                    })
-                  }
-                >
-                  Gia hạn
-                </Button>
+                <div className="flex shrink-0 flex-col gap-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    leftIcon={<MessageCircle className="w-4 h-4 text-sky-600" />}
+                    onClick={() =>
+                      runAction(`renew_${pkg.id}`, async () => {
+                        const copied = await openZaloWithRenewal({
+                          spaName: settings.spaName,
+                          customerName: customer.fullName,
+                          phone: customer.phone,
+                          serviceName: pkg.serviceName,
+                          remainingSessions,
+                        });
+                        showToast(
+                          zaloFeedback(copied),
+                          copied ? 'success' : 'info'
+                        );
+                      })
+                    }
+                  >
+                    Gia hạn
+                  </Button>
+                  <Button size="sm" variant="soft" onClick={() => markDailyContacted(`renew_${pkg.id}`)}>Đã liên hệ</Button>
+                </div>
               </div>
             ))}
           </div>
@@ -621,7 +619,7 @@ export function DashboardPage() {
                 Lâu chưa quay lại ({inactiveList.length})
               </h2>
             </div>
-            <Badge variant="neutral">&gt; 60 ngày</Badge>
+            <Badge variant="neutral">Từ 60 ngày</Badge>
           </div>
           <div className="space-y-2">
             {inactiveList.map(({ customer, daysSinceLastVisit }) => (
@@ -636,28 +634,30 @@ export function DashboardPage() {
                   <p className="text-sm font-bold text-spa-plum truncate">{customer.fullName}</p>
                   <p className="text-xs text-spa-muted">{daysSinceLastVisit} ngày chưa ghé spa</p>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="shrink-0"
-                  leftIcon={<MessageCircle className="w-4 h-4 text-sky-600" />}
-                  onClick={() =>
-                    runAction(`winback_${customer.id}`, async () => {
-                      const copied = await openZaloWithWinback({
-                        spaName: settings.spaName,
-                        customerName: customer.fullName,
-                        phone: customer.phone,
-                      });
-                      markDailyContacted(`winback_${customer.id}`);
-                      showToast(
-                        copied ? 'Đã copy tin nhắn chăm sóc & mở Zalo' : 'Đã mở Zalo',
-                        copied ? 'success' : 'info'
-                      );
-                    })
-                  }
-                >
-                  Hỏi thăm
-                </Button>
+                <div className="flex shrink-0 flex-col gap-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    leftIcon={<MessageCircle className="w-4 h-4 text-sky-600" />}
+                    onClick={() =>
+                      runAction(`winback_${customer.id}`, async () => {
+                        const copied = await openZaloWithWinback({
+                          spaName: settings.spaName,
+                          customerName: customer.fullName,
+                          phone: customer.phone,
+                        });
+                        showToast(
+                          zaloFeedback(copied),
+                          copied ? 'success' : 'info'
+                        );
+                      })
+                    }
+                  >
+                    Hỏi thăm
+                  </Button>
+                  <Button size="sm" variant="soft" onClick={() => markDailyContacted(`winback_${customer.id}`)}>Đã liên hệ</Button>
+                </div>
               </div>
             ))}
           </div>
@@ -668,9 +668,9 @@ export function DashboardPage() {
         open={showAddCustomer}
         onClose={() => setShowAddCustomer(false)}
         existingCustomers={customers}
-        onSave={async (c) => {
-          await saveCustomer(c);
-          showToast('Đã thêm khách hàng mới');
+        onSave={async (c, action) => {
+          await saveCustomer(c, action);
+          if (!action) showToast('Đã thêm khách hàng mới');
         }}
         onAfterSave={(c) => navigate(`/customers/${c.id}`)}
       />

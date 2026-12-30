@@ -25,7 +25,7 @@ import { MobileShell } from '../components/layout/MobileShell';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
-import { Button, IconButton, Segmented } from '../components/ui/form';
+import { Button, IconButton, Input, Segmented } from '../components/ui/form';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { SessionDots } from '../components/ui/SessionDots';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -47,6 +47,7 @@ import {
   PHOTO_TAG_LABELS,
   addDaysISO,
   diffDaysFromToday,
+  normalizePhone,
   formatDateVN,
   formatShortVND,
   formatVND,
@@ -55,7 +56,7 @@ import {
 } from '../utils/format';
 import { compressImageFile } from '../utils/image';
 import { getFriendlyErrorMessage } from '../utils/errors';
-import { openZaloWithDebtReminder, openZaloWithReminder } from '../services/zaloService';
+import { zaloFeedback, openZaloWithDebtReminder, openZaloWithReminder } from '../services/zaloService';
 
 type DetailTab = 'profile' | 'packages' | 'payments';
 type PhotoTag = 'before' | 'after' | 'progress';
@@ -65,6 +66,10 @@ const CONTACT_TILE =
 
 export function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>();
+  return <CustomerDetail key={id} id={id} />;
+}
+
+function CustomerDetail({ id }: { id?: string }) {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -77,10 +82,11 @@ export function CustomerDetailPage() {
     sessionLogs,
     payments,
     loadCustomerHistory,
-    saveCustomer,
+    editCustomer,
     deleteCustomer,
     listCustomerPhotos,
     saveCustomerPhoto,
+    updatePhotoDetails,
     deleteCustomerPhoto,
     savePackage,
     deletePackage,
@@ -107,45 +113,37 @@ export function CustomerDetailPage() {
   const [showCompare, setShowCompare] = useState(false);
   const [previewPhoto, setPreviewPhoto] = useState<CustomerPhoto | null>(null);
   const [photos, setPhotos] = useState<CustomerPhoto[]>([]);
-  const [photosLoading, setPhotosLoading] = useState(true);
+  const [photosLoaded, setPhotosLoaded] = useState(false);
+  const [photosLoading, setPhotosLoading] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [deletingCustomer, setDeletingCustomer] = useState(false);
   const [busyPkgId, setBusyPkgId] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const customer = useMemo(() => customers.find((c) => c.id === id), [customers, id]);
 
-  const reloadPhotos = async (customerId: string) => {
+  const loadPhotos = async () => {
+    if (!id || photosLoading || photosLoaded) return;
+    setPhotosLoading(true);
     try {
-      const res = await listCustomerPhotos(customerId);
-      setPhotos(res);
+      setPhotos(await listCustomerPhotos(id));
+      setPhotosLoaded(true);
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setPhotosLoading(false);
     }
   };
 
   useEffect(() => {
     if (!id) return;
     let active = true;
-    setPhotosLoading(true);
-    loadCustomerHistory(id).catch((err) => {
+    loadCustomerHistory(id).catch(err => {
       if (active) showToast(getFriendlyErrorMessage(err), 'error');
     });
-    listCustomerPhotos(id)
-      .then((res) => {
-        if (active) setPhotos(res);
-      })
-      .catch((err) => {
-        if (active) showToast(getFriendlyErrorMessage(err), 'error');
-      })
-      .finally(() => {
-        if (active) setPhotosLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, listCustomerPhotos, loadCustomerHistory]);
+    return () => { active = false; };
+  }, [id, loadCustomerHistory, showToast]);
 
   const custPackages = useMemo(() => packages.filter((p) => p.customerId === id), [packages, id]);
   const custTreatmentPackages = useMemo(
@@ -222,14 +220,14 @@ export function CustomerDetailPage() {
         totalDebt: total,
         items,
       });
-      if (copied) showToast('Đã copy tin nhắn đối chiếu công nợ & mở Zalo', 'success');
+      showToast(zaloFeedback(copied), copied ? 'success' : 'info');
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
     }
   };
 
   const handleZalo = async () => {
-    const firstActive = custPackages.find((p) => p.status === 'active');
+    const firstActive = custPackages.find((p) => p.status === 'active' && p.kind !== 'debt' && p.usedSessions < p.totalSessions);
     try {
       const copied = await openZaloWithReminder({
         spaName: settings.spaName,
@@ -241,26 +239,30 @@ export function CustomerDetailPage() {
           : undefined,
         dueDate: firstActive?.nextDueDate,
       });
-      if (copied) showToast('Đã copy tin nhắn nhắc lịch & mở Zalo', 'success');
+      showToast(zaloFeedback(copied), copied ? 'success' : 'info');
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
     }
   };
 
   const handleDeleteCustomer = async () => {
+    if (deletingCustomer || uploadingPhoto || photoBusy) return;
     if (
       !window.confirm(
-        `Xóa hồ sơ khách hàng ${customer.fullName}? Toàn bộ gói dịch vụ, lịch sử buổi làm và ảnh của khách sẽ bị xóa. Các phiếu thu vẫn được giữ lại trong doanh thu.`
+        `Xóa hồ sơ khách hàng ${customer.fullName}? Toàn bộ gói dịch vụ, lịch sử buổi làm và ảnh của khách sẽ bị xóa. Lịch hẹn giữ lại thông tin liên hệ nhưng gỡ liên kết hồ sơ. Phiếu thu vẫn tính vào doanh thu.`
       )
     ) {
       return;
     }
+    setDeletingCustomer(true);
     try {
       await deleteCustomer(customer.id);
       showToast('Đã xóa hồ sơ khách hàng', 'info');
       navigate('/customers');
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setDeletingCustomer(false);
     }
   };
 
@@ -316,7 +318,7 @@ export function CustomerDetailPage() {
   const handleDeletePackage = async (pkg: CustomerPackage) => {
     if (
       !window.confirm(
-        `Xóa gói "${pkg.serviceName}"? Lịch sử buổi làm của gói sẽ bị xóa. Phiếu thu vẫn được giữ lại trong doanh thu.`
+        `Xóa gói "${pkg.serviceName}"? Lịch sử buổi làm sẽ bị xóa, lịch hẹn được gỡ liên kết gói. Phiếu thu vẫn được giữ lại trong doanh thu.`
       )
     ) {
       return;
@@ -341,7 +343,7 @@ export function CustomerDetailPage() {
     try {
       await undoSessionLog(log);
       showToast('Đã hoàn tác buổi check-in', 'info');
-      await reloadPhotos(customer.id);
+      setPhotos(prev => prev.filter(p => p.sessionLogId !== log.id));
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
     }
@@ -399,15 +401,21 @@ export function CustomerDetailPage() {
     }
   };
 
-  const handleUpdatePhotoTag = async (photo: CustomerPhoto, tag: PhotoTag) => {
-    if (photo.tag === tag || photoBusy) return;
+  const originalPhoto = photos.find(p => p.id === previewPhoto?.id);
+  const photoChanged = Boolean(previewPhoto && originalPhoto && (
+    (previewPhoto.tag || 'progress') !== (originalPhoto.tag || 'progress') ||
+    (previewPhoto.caption || '').trim() !== (originalPhoto.caption || '')
+  ));
+
+  const handleSavePhotoDetails = async (photo: CustomerPhoto) => {
+    if (!photoChanged || photoBusy) return;
     setPhotoBusy(true);
     try {
-      const updated: CustomerPhoto = { ...photo, tag };
-      await saveCustomerPhoto(customer.id, updated);
-      setPhotos((prev) => prev.map((p) => (p.id === photo.id ? updated : p)));
-      setPreviewPhoto(updated);
-      showToast(`Đã gắn nhãn: ${PHOTO_TAG_LABELS[tag]}`, 'success');
+      const updated = { ...photo, caption: photo.caption?.trim() || undefined };
+      await updatePhotoDetails(customer.id, photo.id, { tag: updated.tag, caption: updated.caption });
+      setPhotos(prev => prev.map(p => p.id === photo.id ? updated : p));
+      setPreviewPhoto(null);
+      showToast('Đã lưu nhãn và chú thích ảnh', 'success');
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
     } finally {
@@ -456,11 +464,12 @@ export function CustomerDetailPage() {
       {/* Quick Contact Bar */}
       <Card className="grid grid-cols-2 min-[380px]:grid-cols-4 gap-2">
         <a
-          href={`tel:${customer.phone}`}
+          href={normalizePhone(customer.phone) ? `tel:${normalizePhone(customer.phone)}` : undefined}
+          aria-disabled={!normalizePhone(customer.phone)}
           className={`${CONTACT_TILE} bg-emerald-50 text-emerald-700 border-emerald-200`}
         >
           <Phone className="w-4 h-4" />
-          <span>Gọi</span>
+          <span>{normalizePhone(customer.phone) ? 'Gọi' : 'Thiếu SĐT'}</span>
         </a>
         <button
           type="button"
@@ -657,9 +666,15 @@ export function CustomerDetailPage() {
           <Card className="space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h3 className="text-xs font-bold uppercase tracking-wider text-spa-muted">
-                {isOnlySkincare ? `Hình ảnh da (${photos.length})` : `Hình ảnh hồ sơ (${photos.length})`}
+                {isOnlySkincare ? 'Hình ảnh da' : 'Hình ảnh hồ sơ'}
+                {photosLoaded && ' (' + photos.length + ')'}
               </h3>
               <div className="flex flex-wrap items-center gap-2">
+                {!photosLoaded && (
+                  <Button size="sm" variant="soft" loading={photosLoading} onClick={loadPhotos}>
+                    Xem ảnh
+                  </Button>
+                )}
                 {photos.length >= 2 && (
                   <Button
                     size="sm"
@@ -670,15 +685,16 @@ export function CustomerDetailPage() {
                     So sánh
                   </Button>
                 )}
-                <Button
+                {photosLoaded && <Button
                   size="sm"
                   variant="soft"
+                  disabled={deletingCustomer}
                   onClick={() => photoInputRef.current?.click()}
                   loading={uploadingPhoto}
                   leftIcon={<Camera className="w-4 h-4" />}
                 >
                   {uploadingPhoto ? 'Đang tải...' : 'Thêm ảnh'}
-                </Button>
+                </Button>}
               </div>
               <input
                 ref={photoInputRef}
@@ -730,6 +746,7 @@ export function CustomerDetailPage() {
                 <p className="text-xs text-spa-muted">
                   {photosLoading
                     ? 'Đang tải ảnh...'
+                    : !photosLoaded ? 'Bấm “Xem ảnh” để tải thư viện và thêm ảnh.'
                     : 'Chưa có ảnh. Bấm "Thêm ảnh" để lưu ảnh trước/sau điều trị.'}
                 </p>
               </div>
@@ -740,6 +757,8 @@ export function CustomerDetailPage() {
             variant="danger"
             block
             onClick={handleDeleteCustomer}
+            loading={deletingCustomer}
+            disabled={uploadingPhoto || photoBusy}
             leftIcon={<Trash2 className="w-4 h-4" />}
           >
             Xóa hồ sơ khách hàng này
@@ -1134,7 +1153,7 @@ export function CustomerDetailPage() {
         initial={customer}
         existingCustomers={customers}
         onSave={async (updated) => {
-          await saveCustomer(updated);
+          await editCustomer(customer, updated);
           showToast('Đã cập nhật hồ sơ khách hàng', 'success');
         }}
       />
@@ -1161,9 +1180,9 @@ export function CustomerDetailPage() {
         pkg={checkinPkg}
         technicians={settings.technicians}
         onConfirm={async (input) => {
-          await checkinSession(input);
-          if (input.photos && input.photos.length > 0) {
-            await reloadPhotos(customer.id);
+          const { photos: added } = await checkinSession(input);
+          if (photosLoaded && added.length) {
+            setPhotos(prev => [...added, ...prev].sort((a, b) => b.takenAt.localeCompare(a.takenAt)));
           }
           showToast('Đã check-in trừ 1 buổi thành công', 'success');
         }}
@@ -1234,6 +1253,7 @@ export function CustomerDetailPage() {
         open={Boolean(previewPhoto)}
         onClose={() => setPreviewPhoto(null)}
         busy={photoBusy}
+        confirmCloseMessage={photoChanged ? "Bỏ thay đổi nhãn và chú thích ảnh?" : undefined}
         title={previewPhoto ? `Ảnh • ${formatDateVN(previewPhoto.takenAt)}` : 'Ảnh tình trạng da'}
       >
         {previewPhoto && (
@@ -1243,22 +1263,29 @@ export function CustomerDetailPage() {
               alt={previewPhoto.caption || 'Ảnh tình trạng da'}
               className="w-full max-h-[55vh] object-contain rounded-2xl bg-spa-cream border border-spa-border"
             />
-            {previewPhoto.caption && (
-              <p className="text-sm text-spa-muted text-center break-words">{previewPhoto.caption}</p>
-            )}
+            <Input
+              aria-label="Chú thích ảnh"
+              placeholder="Chú thích ảnh"
+              value={previewPhoto.caption ?? ''}
+              disabled={photoBusy}
+              onChange={e => setPreviewPhoto({ ...previewPhoto, caption: e.target.value })}
+            />
             <Segmented
               ariaLabel="Nhãn ảnh"
               value={(previewPhoto.tag || 'progress') as PhotoTag}
-              onChange={(t) => handleUpdatePhotoTag(previewPhoto, t)}
+              onChange={t => !photoBusy && setPreviewPhoto({ ...previewPhoto, tag: t })}
               options={(['before', 'progress', 'after'] as const).map((t) => ({
                 value: t,
                 label: PHOTO_TAG_LABELS[t],
               }))}
             />
+            <Button block disabled={!photoChanged || photoBusy} onClick={() => handleSavePhotoDetails(previewPhoto)}>
+              Lưu thay đổi
+            </Button>
             <Button
               variant="danger"
               block
-              loading={photoBusy}
+              disabled={photoBusy}
               onClick={() => handleDeletePhoto(previewPhoto)}
               leftIcon={<Trash2 className="w-4 h-4" />}
             >

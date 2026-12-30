@@ -18,10 +18,11 @@ export type WriteOp =
   | { type: 'delete'; path: string[] };
 
 export interface DataRepository {
-  init(): Promise<void>;
+  init(): Promise<AppSettings>;
 
   /** Ghi nhiều document nguyên tử trong 1 batch */
   writeAll(ops: WriteOp[]): Promise<void>;
+  writeForCustomer(customerId: string, ops: WriteOp[], visitDate?: string): Promise<string | undefined>;
   incrementPackageField(
     pkgId: string,
     field: 'usedSessions' | 'paidAmount',
@@ -41,26 +42,24 @@ export interface DataRepository {
   listProducts(): Promise<SpaProduct[]>;
   saveProduct(product: SpaProduct): Promise<void>;
   deleteProduct(id: string): Promise<void>;
-  /** Dọn các mục thừa trên publicCatalog không còn ở trạng thái hiển thị web */
-  cleanupPublicCatalog(
-    publishedServiceIds: string[],
-    publishedProductIds: string[]
-  ): Promise<number>;
+  syncPublicCatalog(settings: AppSettings, services: ServiceTemplate[], products: SpaProduct[]): Promise<number>;
 
   // Customers & Photos
   listCustomers(): Promise<Customer[]>;
-  saveCustomer(customer: Customer): Promise<void>;
   patchCustomer(id: string, fields: Partial<Customer>): Promise<void>;
-  deleteCustomer(id: string): Promise<void>;
+  deleteCustomer(id: string): Promise<Set<string>>;
   listCustomerPhotos(customerId: string): Promise<CustomerPhoto[]>;
+  updatePhotoDetails(customerId: string, photoId: string, fields: Pick<CustomerPhoto, 'caption' | 'tag'>): Promise<void>;
   saveCustomerPhoto(customerId: string, photo: CustomerPhoto): Promise<void>;
   deleteCustomerPhoto(customerId: string, photoId: string): Promise<void>;
 
   // Packages
   listPackages(customerId?: string): Promise<CustomerPackage[]>;
   savePackage(pkg: CustomerPackage): Promise<void>;
-  deletePackage(id: string): Promise<void>;
-  countSessionLogs(packageId: string): Promise<SessionLog[]>;
+  deletePackage(id: string): Promise<Set<string>>;
+  checkin(pkg: CustomerPackage, log: SessionLog, photos: CustomerPhoto[], appointment?: SpaAppointment):
+    Promise<{ pkg: CustomerPackage; linked?: SpaAppointment; lastVisit: string }>;
+  undoCheckin(log: SessionLog): Promise<{ pkg: CustomerPackage; unlinked: SpaAppointment[] }>;
 
   // Session Logs (on-demand by customer or date)
   listSessionLogs(opts?: { customerId?: string; sinceDate?: string }): Promise<SessionLog[]>;
@@ -69,8 +68,9 @@ export interface DataRepository {
 
   // Payments (on-demand by customer or date)
   listPayments(opts?: { customerId?: string; sinceDate?: string }): Promise<PaymentRecord[]>;
-  savePayment(payment: PaymentRecord): Promise<void>;
-  deletePayment(id: string): Promise<void>;
+  collectPayment(expected: CustomerPackage, payment: PaymentRecord): Promise<CustomerPackage>;
+  saveQuickSale(payment: PaymentRecord): Promise<string | undefined>;
+  deletePayment(payment: PaymentRecord): Promise<CustomerPackage | null>;
 
   // Expenses (on-demand by date)
   listExpenses(sinceDate?: string): Promise<ExpenseRecord[]>;
@@ -79,8 +79,8 @@ export interface DataRepository {
 
   // Internal Appointments
   listAppointments(): Promise<SpaAppointment[]>;
-  saveAppointment(appointment: SpaAppointment): Promise<void>;
-  deleteAppointment(id: string): Promise<void>;
+  saveAppointment(appointment: SpaAppointment, previous?: SpaAppointment): Promise<void>;
+  deleteAppointment(appointment: SpaAppointment): Promise<void>;
 
   // Backup / Restore
   exportAll(): Promise<ExportDataPayload>;

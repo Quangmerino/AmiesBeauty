@@ -42,7 +42,9 @@ export function getFirebaseServices(): {
       });
 
       // Bật persistentLocalCache (IndexedDB) để giảm tối đa lượt đọc Firestore Free Tier
+      // Bật ignoreUndefinedProperties để tránh lỗi Firestore khi có field tùy chọn bị bỏ trống
       dbInstance = initializeFirestore(appInstance, {
+        ignoreUndefinedProperties: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),

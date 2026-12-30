@@ -152,9 +152,10 @@ export function CreateDebtModal({
 
     setSaving(true);
     try {
+      let createdCustomer: Customer | undefined;
       if (customerMode === 'new') {
         const now = new Date().toISOString();
-        const createdCustomer: Customer = {
+        createdCustomer = {
           id: generateId('cust'),
           fullName: newName.trim(),
           phone: newPhone.trim(),
@@ -164,7 +165,6 @@ export function CreateDebtModal({
           createdAt: now,
           updatedAt: now,
         };
-        await saveCustomer(createdCustomer);
         targetCustomerId = createdCustomer.id;
         targetCustomerName = createdCustomer.fullName;
       }
@@ -176,7 +176,15 @@ export function CreateDebtModal({
         products
       );
 
-      await savePackage(pkg, initialPayment);
+      if (createdCustomer) {
+        await saveCustomer({
+          ...createdCustomer, lastVisitDate: initialPayment ? pkg.purchasedAt : undefined,
+        }, {
+          kind: 'package_or_debt', pkg, initialPayment, remainingDebt, paidAmount: pkg.paidAmount,
+        });
+      } else {
+        await savePackage(pkg, initialPayment);
+      }
       showToast(
         `Đã tạo công nợ ${formatVND(remainingDebt)} cho ${targetCustomerName}`,
         'success'

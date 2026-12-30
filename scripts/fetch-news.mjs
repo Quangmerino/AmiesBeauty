@@ -63,7 +63,15 @@ function parseRssItems(xml, source) {
 
   for (const raw of itemMatches) {
     const title = decodeHtml(extractTag(raw, 'title'));
-    const link = decodeHtml(extractTag(raw, 'link'));
+    let link;
+    try {
+      const url = new URL(decodeHtml(extractTag(raw, 'link')));
+      if (!['http:', 'https:'].includes(url.protocol)) continue;
+      url.hash = '';
+      link = url.href;
+    } catch {
+      continue;
+    }
     const summary = decodeHtml(extractTag(raw, 'description')).slice(0, 180);
     const pubDateRaw = decodeHtml(extractTag(raw, 'pubDate'));
     const imageUrl = extractImage(raw);
@@ -82,7 +90,7 @@ function parseRssItems(xml, source) {
       : parsedDate.toISOString();
 
     items.push({
-      id: Buffer.from(link).toString('base64url').slice(0, 24),
+      id: link,
       title,
       summary: summary || 'Xem chi tiết bài viết từ nguồn chính thống.',
       url: link,
@@ -152,4 +160,4 @@ async function main() {
   console.log(`[fetch-news] Saved ${capped.length} articles to ${OUTPUT_PATH}`);
 }
 
-main();
+await main();

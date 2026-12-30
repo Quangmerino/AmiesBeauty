@@ -30,6 +30,7 @@ import {
   mapServiceGroupToCategory,
   validateInitialServiceDraft,
   type InitialServiceDraft,
+  type BuiltInitialServiceAction,
 } from '../../utils/initialService';
 import {
   CUSTOMER_SERVICE_GROUPS,
@@ -54,7 +55,7 @@ interface CustomerFormModalProps {
    */
   initialPhotos?: CustomerPhoto[];
   existingCustomers?: Customer[];
-  onSave: (customer: Customer) => Promise<void>;
+  onSave: (customer: Customer, action?: BuiltInitialServiceAction) => Promise<void>;
   /** Chạy sau khi lưu khách hàng + dịch vụ/thu chi ban đầu hoàn tất */
   onAfterSave?: (customer: Customer) => void;
 }
@@ -121,7 +122,7 @@ export function CustomerFormModal({
   onSave,
   onAfterSave,
 }: CustomerFormModalProps) {
-  const { settings, services, products, today, savePackage, recordQuickSale } = useApp();
+  const { settings, services, products, today } = useApp();
   const { showToast } = useToast();
   const isEditing = Boolean(initial);
   const uid = useId();
@@ -406,41 +407,15 @@ export function CustomerFormModal({
 
     setSaving(true);
     try {
-      await onSave(customer);
-      if (shouldSaveInitialService) {
-        try {
-          const action = buildInitialServiceAction(customer, initialServiceDraft);
-          if (action.kind === 'quick_sale' && action.quickSale) {
-            await recordQuickSale(action.quickSale);
-            showToast(
-              `Đã ghi doanh thu ${formatVND(action.paidAmount)} cho ${customer.fullName}`,
-              'success'
-            );
-          } else if (action.pkg) {
-            await savePackage(action.pkg, action.initialPayment, action.initialSession);
-            if (action.paidAmount > 0 && action.remainingDebt > 0) {
-              showToast(
-                `Đã ghi thu ${formatVND(action.paidAmount)} và công nợ ${formatVND(action.remainingDebt)} cho ${customer.fullName}`,
-                'success'
-              );
-            } else if (action.remainingDebt > 0) {
-              showToast(
-                `Đã tự động ghi công nợ ${formatVND(action.remainingDebt)} cho ${customer.fullName}`,
-                'success'
-              );
-            } else if (action.paidAmount > 0) {
-              showToast(
-                `Đã tạo gói và ghi thu ${formatVND(action.paidAmount)} cho ${customer.fullName}`,
-                'success'
-              );
-            }
-          }
-        } catch (svcErr) {
-          showToast(
-            `Đã lưu hồ sơ khách nhưng chưa tạo được dịch vụ/thu chi: ${getFriendlyErrorMessage(svcErr)}`,
-            'error'
-          );
-        }
+      const action = shouldSaveInitialService
+        ? buildInitialServiceAction(customer, initialServiceDraft)
+        : undefined;
+      await onSave(customer, action);
+      if (action) {
+        showToast(
+          'Đã lưu ' + customer.fullName + ' · Đã thu ' + formatVND(action.paidAmount) +
+          ' · Còn nợ ' + formatVND(action.remainingDebt), 'success'
+        );
       }
       onClose();
       onAfterSave?.(customer);

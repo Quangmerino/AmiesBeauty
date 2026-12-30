@@ -42,19 +42,12 @@ import {
   normalizePhone,
   normalizeVietnamese,
 } from '../utils/format';
-import { openZaloWithDebtReminder } from '../services/zaloService';
+import { zaloFeedback, openZaloWithDebtReminder } from '../services/zaloService';
 import { getFriendlyErrorMessage } from '../utils/errors';
 import { buildKtvPeriodReport, PAY_TYPE_LABELS } from '../utils/commission';
 
-type PeriodFilter = 'today' | 'this_month' | 'last_month' | 'all';
+import { financeTotals, ktvCsv, periodMatcher, type PeriodFilter } from '../utils/financeReport';
 type FinanceTab = 'income' | 'expenses' | 'debt' | 'ktv';
-
-/** Tiền tố tháng YYYY-MM tính từ ngày hôm nay (YYYY-MM-DD) */
-function getMonthPrefix(today: string, offsetMonths = 0): string {
-  const [y, m] = today.split('-').map(Number);
-  const d = new Date(y, (m || 1) - 1 + offsetMonths, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
 
 export function FinancePage() {
   const {
@@ -97,6 +90,11 @@ export function FinancePage() {
   const [showCreateDebt, setShowCreateDebt] = useState(false);
   const [paymentPkg, setPaymentPkg] = useState<CustomerPackage | null>(null);
 
+  const [retry, setRetry] = useState(0);
+  const [reportState, setReportState] = useState({ key: '', failed: false });
+  const reportKey = [period, dataVersion, retry].join('/');
+  const incomplete = reportState.key !== reportKey || reportState.failed || financeLoading;
+
   useEffect(() => {
     let cancelled = false;
     const scope =
@@ -105,8 +103,11 @@ export function FinancePage() {
         : period === 'last_month'
           ? 'last_month'
           : 'all';
-    loadFinanceHistory(scope).catch((err) => {
+    loadFinanceHistory(scope).then(() => {
+      if (!cancelled) setReportState({ key: reportKey, failed: false });
+    }).catch((err) => {
       if (cancelled) return;
+      setReportState({ key: reportKey, failed: true });
       showToast(
         `Không tải được số liệu kỳ đã chọn. ${getFriendlyErrorMessage(err)}`,
         'error'
@@ -117,18 +118,9 @@ export function FinancePage() {
     };
     // dataVersion: tải lại sau khi khôi phục dữ liệu JSON
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [period, loadFinanceHistory, dataVersion]);
+  }, [period, loadFinanceHistory, reportKey]);
 
-  const thisMonth = getMonthPrefix(today, 0);
-  const lastMonth = getMonthPrefix(today, -1);
-
-  const matchesPeriod = (dateStr: string) => {
-    if (!dateStr) return period === 'all';
-    if (period === 'today') return dateStr === today;
-    if (period === 'this_month') return dateStr.startsWith(thisMonth);
-    if (period === 'last_month') return dateStr.startsWith(lastMonth);
-    return true;
-  };
+  const matchesPeriod = useMemo(() => periodMatcher(today, period), [today, period]);
 
   const customerMap = useMemo(
     () => new Map(customers.map((c) => [c.id, c])),
@@ -137,38 +129,21 @@ export function FinancePage() {
 
   const filteredPayments = useMemo(
     () => payments.filter((p) => matchesPeriod(p.paidAt)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [payments, period, today, thisMonth, lastMonth]
+    [payments, matchesPeriod]
   );
 
   const filteredExpenses = useMemo(
     () => expenses.filter((e) => matchesPeriod(e.date)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [expenses, period, today, thisMonth, lastMonth]
+    [expenses, matchesPeriod]
   );
 
   const filteredLogs = useMemo(
     () => sessionLogs.filter((l) => matchesPeriod(l.date)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessionLogs, period, today, thisMonth, lastMonth]
+    [sessionLogs, matchesPeriod]
   );
 
-  const stats = useMemo(() => {
-    // Phiếu thu orphaned (đã xóa gói/khách) vẫn tính doanh thu
-    const totalIncome = filteredPayments.reduce((s, p) => s + p.amount, 0);
-    const transferIncome = filteredPayments
-      .filter((p) => p.method === 'transfer')
-      .reduce((s, p) => s + p.amount, 0);
-    const cashIncome = totalIncome - transferIncome;
-    const totalExpense = filteredExpenses.reduce((s, e) => s + e.amount, 0);
-    return {
-      totalIncome,
-      transferIncome,
-      cashIncome,
-      totalExpense,
-      netProfit: totalIncome - totalExpense,
-    };
-  }, [filteredPayments, filteredExpenses]);
+  const stats = useMemo(() => financeTotals(filteredPayments, filteredExpenses),
+    [filteredPayments, filteredExpenses]);
 
   const debtList = useMemo(() => {
     return packages
@@ -266,9 +241,7 @@ export function FinancePage() {
         totalDebt: sumDebt,
         items: items.map((i) => ({ serviceName: i.pkg.serviceName, debt: i.debt })),
       });
-      if (copied) {
-        showToast('Đã copy tin nhắn đối chiếu công nợ & mở Zalo', 'success');
-      }
+      showToast(zaloFeedback(copied), copied ? 'success' : 'info');
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
     }
@@ -331,6 +304,12 @@ export function FinancePage() {
   const handleExportCsv = () => {
     const stamp = today;
     try {
+      if (tab === 'ktv') {
+        const { headers, rows } = ktvCsv(ktvStats);
+        exportToCsv(`amies-ktv-${period}-${stamp}.csv`, headers, rows);
+        showToast('Đã xuất báo cáo KTV (.csv)', 'success');
+        return;
+      }
       if (tab === 'expenses') {
         exportToCsv(
           `amies-chi-phi-${period}-${stamp}.csv`,
@@ -448,6 +427,7 @@ export function FinancePage() {
           variant="outline"
           className="ml-auto"
           leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
+          disabled={incomplete && tab !== 'debt'}
           onClick={handleExportCsv}
           title="Xuất file CSV mở bằng Excel"
         >
@@ -455,6 +435,12 @@ export function FinancePage() {
         </Button>
       </div>
 
+      {reportState.key === reportKey && reportState.failed && (
+        <div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          Dữ liệu kỳ này chưa đầy đủ. Tạm khóa xuất báo cáo theo kỳ.
+          <Button size="sm" variant="outline" className="ml-2" onClick={() => setRetry(n => n + 1)}>Thử lại</Button>
+        </div>
+      )}
       {/* Financial KPI Grid */}
       <div className="relative" aria-busy={financeLoading}>
         {financeLoading && (
@@ -754,7 +740,9 @@ export function FinancePage() {
                         className="flex-1 min-w-[130px] text-emerald-700"
                         leftIcon={<Phone className="w-4 h-4" />}
                         onClick={() => {
-                          window.location.href = `tel:${normalizePhone(customer.phone)}`;
+                          const phone = normalizePhone(customer.phone);
+                          if (!phone) return showToast('Khách chưa có số điện thoại.', 'info');
+                          window.location.href = `tel:${phone}`;
                         }}
                       >
                         Gọi khách
@@ -842,7 +830,7 @@ export function FinancePage() {
               <Info className="w-4 h-4 shrink-0 mt-0.5 text-spa-rose-deep" />
               <p className="leading-relaxed">
                 Hoa hồng tính theo từng nhóm dịch vụ (% doanh thu hoặc tiền cố định/lần) từ cả
-                buổi liệu trình và dịch vụ lẻ. KTV có lương cứng áp dụng mức % thấp hơn.
+                buổi liệu trình và dịch vụ lẻ. Báo cáo dùng mức chia hiện tại cho cả kỳ cũ. Lương cứng hiển thị riêng.
               </p>
             </div>
             <Button
@@ -866,7 +854,7 @@ export function FinancePage() {
               <div className="min-w-0">
                 <p className="text-[11px] text-spa-muted">KTV có phát sinh</p>
                 <p className="text-base font-bold text-spa-plum mt-0.5">
-                  {ktvStats.length}
+                  {ktvStats.filter(k => k.techId && (k.sessionsCount || k.singleServiceCount || k.productSalesCount)).length}
                 </p>
               </div>
             </Card>
@@ -900,7 +888,7 @@ export function FinancePage() {
                         )}
                       </div>
                       {k.status === 'unknown' && (
-                        <p className="text-xs text-amber-700">Không còn trong danh sách KTV</p>
+                        <p className="text-xs text-amber-700">Tên trùng hoặc không tìm thấy KTV. Chưa tính hoa hồng.</p>
                       )}
                       {k.status === 'inactive' && (
                         <p className="text-xs text-spa-muted">Đã ẩn (nghỉ)</p>

@@ -1,4 +1,4 @@
-import { formatDateVN, formatVND, normalizePhone } from '../utils/format';
+import { formatDateVN, formatVND, normalizePhone } from '../utils/format.ts';
 
 export interface ZaloReminderParams {
   spaName: string;
@@ -26,6 +26,12 @@ export function buildZaloMessage(params: ZaloReminderParams): string {
   return `Chào chị ${shortName}, ${params.spaName} nhắc lịch hẹn ${params.serviceName}${sessionInfo} vào ngày ${dateText}${timeInfo}. Chị xác nhận giúp em khung giờ thuận tiện để bên em giữ chỗ chu đáo cho mình nhé!`;
 }
 
+export function zaloFeedback(copied: boolean) {
+  return copied
+    ? 'Đã sao chép nội dung. Vui lòng dán và gửi trong Zalo.'
+    : 'Không sao chép được. Vui lòng nhập và gửi tin trong Zalo.';
+}
+
 export async function openZaloWithMessage(
   phone: string,
   message: string
@@ -33,6 +39,7 @@ export async function openZaloWithMessage(
   // Mở Zalo ĐỒNG BỘ ngay trong cử chỉ bấm của người dùng (trước mọi await)
   // để Safari iOS không chặn popup.
   const cleanPhone = normalizePhone(phone);
+  if (!cleanPhone) throw new Error('Khách chưa có số điện thoại để liên hệ Zalo.');
   const zaloUrl = `https://zalo.me/${cleanPhone}`;
   try {
     window.open(zaloUrl, '_blank', 'noopener,noreferrer');

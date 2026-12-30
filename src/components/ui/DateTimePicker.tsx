@@ -167,8 +167,7 @@ interface TimePickerFieldProps {
   startHour?: number;
   endHour?: number;
   stepMinutes?: number;
-  /** Danh sách giờ đã có lịch để đánh dấu (VD: ['09:00','10:30']) */
-  busyTimes?: string[];
+  isBusy?: (slot: string) => boolean;
 }
 
 function pad(n: number) {
@@ -185,7 +184,7 @@ export function TimePickerField({
   startHour = 8,
   endHour = 21,
   stepMinutes = 30,
-  busyTimes = [],
+  isBusy,
 }: TimePickerFieldProps) {
   const [open, setOpen] = useState(false);
   const [hh, mm] = (value || '09:00').split(':');
@@ -246,7 +245,7 @@ export function TimePickerField({
                 {g.items.map((slot) => {
                   const active = slot === value;
                   const past = isToday && slot < nowStr;
-                  const busy = busyTimes.includes(slot);
+                  const busy = isBusy?.(slot);
                   return (
                     <button
                       key={slot}
@@ -311,9 +310,9 @@ export function TimePickerField({
             </button>
           </div>
 
-          {busyTimes.length > 0 && (
+          {isBusy && slots.some(isBusy) && (
             <p className="text-xs text-spa-muted flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-amber-500" /> Khung giờ đã có lịch hẹn khác
+              <span className="w-2 h-2 rounded-full bg-amber-500" /> Có lịch trùng một phần hoặc toàn bộ thời gian
             </p>
           )}
         </div>

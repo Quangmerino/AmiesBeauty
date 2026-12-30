@@ -7,7 +7,7 @@ import type {
   Technician,
   TechnicianPayType,
 } from '../types/models';
-import { CATEGORY_LABELS, formatShortVND } from './format';
+import { CATEGORY_LABELS, formatShortVND } from './format.ts';
 
 export const PAY_TYPE_LABELS: Record<TechnicianPayType, string> = {
   commission_only: 'Không lương cứng',
@@ -38,7 +38,7 @@ export const SUGGESTED_COMMISSION_RULES: Record<
 };
 
 export function formatCommissionRule(rule?: CommissionRule): string {
-  if (!rule || rule.value <= 0) return 'Chưa cài';
+  if (!rule || rule.value <= 0) return 'Không chia sẻ';
   return rule.mode === 'percent' ? `${rule.value}%` : `${formatShortVND(rule.value)}/lần`;
 }
 
@@ -50,7 +50,7 @@ export function summarizeTechnicianRules(tech: Technician): string {
   if (entries.length === 0) {
     return tech.commissionPerSession
       ? `Tour mặc định: ${formatShortVND(tech.commissionPerSession)}/buổi`
-      : 'Chưa cài mức chia doanh thu';
+      : 'Không chia sẻ doanh thu';
   }
 
   const preview = entries
@@ -124,6 +124,15 @@ export interface KtvPeriodReportItem {
 
 const UNASSIGNED_KTV = 'Chưa gắn KTV';
 
+export function technicianIndex(technicians: Technician[] = []) {
+  const index = new Map<string, Technician | undefined>();
+  for (const tech of technicians) {
+    const name = tech.name.trim().toLowerCase();
+    if (name) index.set(name, index.has(name) ? undefined : tech);
+  }
+  return index;
+}
+
 export function buildKtvPeriodReport(
   technicians: Technician[],
   logs: SessionLog[],
@@ -132,7 +141,7 @@ export function buildKtvPeriodReport(
 ): KtvPeriodReportItem[] {
   const pkgMap = new Map(packages.map((p) => [p.id, p]));
   const techById = new Map(technicians.map((t) => [t.id, t]));
-  const techByName = new Map(technicians.map((t) => [t.name.trim(), t]));
+  const techByName = technicianIndex(technicians);
 
   const map = new Map<
     string,
@@ -170,21 +179,21 @@ export function buildKtvPeriodReport(
   }
 
   const resolveEntry = (techId?: string, rawName?: string) => {
-    if (techId && map.has(techId)) {
+    if (techId && techById.has(techId)) {
       return { entry: map.get(techId)!, tech: techById.get(techId) };
     }
     const name = rawName?.trim() || UNASSIGNED_KTV;
-    const matchedTech = techByName.get(name);
+    const matchedTech = !techId && rawName && techByName.get(name.toLowerCase());
     if (matchedTech && map.has(matchedTech.id)) {
       return { entry: map.get(matchedTech.id)!, tech: matchedTech };
     }
-    const fallbackKey = `name:${name}`;
+    const fallbackKey = techId ? `missing:${techId}` : `name:${name}`;
     let existing = map.get(fallbackKey);
     if (!existing) {
       existing = makeEntry(
         fallbackKey,
         undefined,
-        name === UNASSIGNED_KTV ? 'unassigned' : 'unknown'
+        !techId && name === UNASSIGNED_KTV ? 'unassigned' : 'unknown'
       );
       existing.name = name;
       map.set(fallbackKey, existing);
@@ -211,7 +220,7 @@ export function buildKtvPeriodReport(
     cur.count += 1;
     cur.revenue += revenue;
     cur.commission += commission;
-    if (ruleText !== 'Chưa cài') cur.ruleText = ruleText;
+    if (ruleText !== 'Không chia sẻ') cur.ruleText = ruleText;
     else if (tech?.commissionPerSession) {
       cur.ruleText = `${formatShortVND(tech.commissionPerSession)}/lần`;
     }
@@ -241,14 +250,14 @@ export function buildKtvPeriodReport(
       ? formatCommissionRule(rule)
       : usedFallback && tech?.commissionPerSession
         ? `${formatShortVND(tech.commissionPerSession)}/buổi`
-        : 'Chưa cài';
+        : 'Không chia sẻ';
     addCategoryStat(entry, tech, category, perSessionRevenue, amount, ruleText);
   }
 
   // 2. Dịch vụ lẻ & Bán mỹ phẩm
   for (const pay of payments) {
     if (!pay.type || pay.type === 'package') continue;
-    if (!pay.technicianId && !pay.technicianName?.trim()) continue;
+    if (pay.type === 'product' && !pay.technicianId && !pay.technicianName?.trim()) continue;
 
     const { entry, tech } = resolveEntry(pay.technicianId, pay.technicianName);
     if (pay.type === 'product') {
@@ -274,7 +283,7 @@ export function buildKtvPeriodReport(
       ? formatCommissionRule(rule)
       : usedFallback && tech?.commissionPerSession
         ? `${formatShortVND(tech.commissionPerSession)}/lần`
-        : 'Chưa cài';
+        : 'Không chia sẻ';
     addCategoryStat(entry, tech, category, pay.amount, amount, ruleText);
   }
 

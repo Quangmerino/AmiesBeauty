@@ -56,3 +56,11 @@ test('AppContext synchronizes settingsRef inside saveSettings', () => {
   assert.match(source, /const settingsRef = useRef\(settings\);/);
   assert.match(source, /settingsRef\.current = next;/);
 });
+
+test('TechnicianFormModal defaults new KTV rules to empty and Firebase enables ignoreUndefinedProperties', () => {
+  const modalSource = readSrc('src/components/settings/TechnicianFormModal.tsx');
+  assert.match(modalSource, /setRules\(\{\}\);/);
+
+  const fbSource = readSrc('src/services/firebase/config.ts');
+  assert.match(fbSource, /ignoreUndefinedProperties:\s*true/);
+});

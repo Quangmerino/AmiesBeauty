@@ -4,7 +4,7 @@ import type {
   ServiceTemplate,
   SpaProduct,
 } from '../types/models';
-import { generateId, normalizeVietnamese } from './format';
+import { generateId, normalizeVietnamese } from './format.ts';
 
 export type DebtCategory = 'single_service' | 'product' | 'other';
 

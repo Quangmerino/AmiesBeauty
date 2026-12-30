@@ -84,10 +84,10 @@ export function TechnicianFormModal({
       setCommissionPerSession(initial.commissionPerSession || 0);
     } else {
       setName('');
-      setRole('KTV Tổng hợp');
+      setRole('');
       setPayType('commission_only');
       setBaseSalary(0);
-      setRules({ ...SUGGESTED_COMMISSION_RULES.commission_only });
+      setRules({});
       setCommissionPerSession(0);
     }
     setFormError('');
@@ -97,6 +97,12 @@ export function TechnicianFormModal({
     setRules({ ...SUGGESTED_COMMISSION_RULES[targetPayType] });
     showToast(`Đã điền mức gợi ý (${PAY_TYPE_LABELS[targetPayType]})`, 'info');
   };
+
+  const clearAllRules = () => {
+    setRules({});
+  };
+
+  const hasAnyRule = ORDERED_CATEGORIES.some((cat) => (rules[cat]?.value || 0) > 0);
 
   const setRuleMode = (cat: ServiceCategory, mode: 'percent' | 'fixed') => {
     setRules((prev) => {
@@ -262,19 +268,26 @@ export function TechnicianFormModal({
             <div className="min-w-0">
               <p className="text-xs font-bold text-spa-plum flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-spa-rose-deep shrink-0" />
-                <span>Chia sẻ doanh thu theo nhóm dịch vụ</span>
+                <span>Chia sẻ doanh thu theo nhóm dịch vụ (tùy chọn)</span>
               </p>
               <p className="text-[11px] text-spa-muted mt-0.5">
-                Chọn % doanh thu (VD: Nail 40%) hoặc tiền cố định/lần (VD: Mặt 70k).
+                Không bắt buộc nhập. Nhóm nào nhập sẽ tính chia sẻ, để trống sẽ tính là không chia sẻ (0đ).
               </p>
             </div>
-            <Button
-              size="sm"
-              variant="soft"
-              onClick={() => applySuggested(payType)}
-            >
-              Điền mức gợi ý
-            </Button>
+            <div className="flex items-center gap-1.5">
+              {hasAnyRule && (
+                <Button size="sm" variant="ghost" onClick={clearAllRules}>
+                  Xóa hết
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="soft"
+                onClick={() => applySuggested(payType)}
+              >
+                Điền mức gợi ý
+              </Button>
+            </div>
           </div>
 
           <div className="space-y-2">

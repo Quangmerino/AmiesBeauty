@@ -14,12 +14,9 @@ import type { CustomerPackage } from '../types/models';
 import {
   CUSTOMER_SERVICE_GROUP_MAP,
   CUSTOMER_SOURCE_LABELS,
-  diffDaysFromToday,
   formatShortVND,
-  getEffectiveCustomerServices,
-  normalizePhone,
-  normalizeVietnamese,
 } from '../utils/format';
+import { customerRows, customerMatcher } from '../utils/customerList';
 
 type FilterType = 'all' | 'low_sessions' | 'has_debt' | 'overdue';
 
@@ -36,34 +33,10 @@ export function CustomersPage() {
     customerName: string;
   } | null>(null);
 
-  const enriched = useMemo(() => {
-    return customers.map((c) => {
-      const custPkgs = packages.filter((p) => p.customerId === c.id);
-      const activePkgs = custPkgs.filter((p) => p.status === 'active');
-      const indebtedPkgs = custPkgs.filter((p) => p.totalPrice - p.paidAmount > 0);
-      const totalDebt = indebtedPkgs.reduce(
-        (sum, p) => sum + Math.max(0, p.totalPrice - p.paidAmount),
-        0
-      );
-      const hasLowSession = activePkgs.some(
-        (p) => p.totalSessions - p.usedSessions > 0 && p.totalSessions - p.usedSessions <= 2
-      );
-      const hasOverdue = activePkgs.some(
-        (p) => p.nextDueDate && diffDaysFromToday(p.nextDueDate) < 0
-      );
-      return {
-        customer: c,
-        services: getEffectiveCustomerServices(c),
-        activeCount: activePkgs.length,
-        indebtedPkgs,
-        totalDebt,
-        hasLowSession,
-        hasOverdue,
-      };
-    });
-    // `today` để tính lại "quá hạn" khi qua ngày
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customers, packages, today]);
+  const enriched = useMemo(
+    () => customerRows(customers, packages, today),
+    [customers, packages, today]
+  );
 
   const debtCount = useMemo(
     () => enriched.filter((item) => item.totalDebt > 0).length,
@@ -73,17 +46,9 @@ export function CustomersPage() {
   const hasQuery = query.trim().length > 0;
 
   const filtered = useMemo(() => {
-    const q = normalizeVietnamese(query.trim());
-    const digits = normalizePhone(query);
+    const matches = customerMatcher(query);
     return enriched.filter((item) => {
-      if (q || digits) {
-        const matchName = q ? normalizeVietnamese(item.customer.fullName).includes(q) : false;
-        const matchPhone = digits ? normalizePhone(item.customer.phone).includes(digits) : false;
-        const matchTag = q
-          ? item.customer.skinConditions.some((t) => normalizeVietnamese(t).includes(q))
-          : false;
-        if (!matchName && !matchPhone && !matchTag) return false;
-      }
+      if (!matches(item.customer)) return false;
       if (filter === 'low_sessions') return item.hasLowSession;
       if (filter === 'has_debt') return item.totalDebt > 0;
       if (filter === 'overdue') return item.hasOverdue;
@@ -273,9 +238,9 @@ export function CustomersPage() {
         open={showAdd}
         onClose={() => setShowAdd(false)}
         existingCustomers={customers}
-        onSave={async (c) => {
-          await saveCustomer(c);
-          showToast('Đã thêm khách hàng mới', 'success');
+        onSave={async (c, action) => {
+          await saveCustomer(c, action);
+          if (!action) showToast('Đã thêm khách hàng mới', 'success');
         }}
       />
 

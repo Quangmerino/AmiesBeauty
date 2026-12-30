@@ -2,9 +2,9 @@
  * Nén ảnh trước khi lưu lên Firestore (lưu dạng base64 trong document, giới hạn 1MB/doc).
  * - Giới hạn CẢ chiều rộng lẫn chiều cao (ảnh chụp màn hình dài cũng được thu nhỏ)
  * - Nền trắng cho ảnh PNG trong suốt (tránh bị đen khi chuyển sang JPEG)
- * - Tự giảm chất lượng tới khi ảnh < ~700KB; báo lỗi rõ ràng nếu không đọc được ảnh
+ * - Tự giảm chất lượng tới khi ảnh < 350 KB; báo lỗi rõ ràng nếu không đọc được ảnh
  */
-const MAX_DATA_URL_LENGTH = 700_000;
+const MAX_DATA_URL_LENGTH = 350_000;
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -47,14 +47,23 @@ export async function compressImageFile(
 
     let q = quality;
     let dataUrl = canvas.toDataURL('image/jpeg', q);
-    while (dataUrl.length > MAX_DATA_URL_LENGTH && q > 0.45) {
-      q -= 0.1;
+    while (dataUrl.length > MAX_DATA_URL_LENGTH && q > 0.55) {
+      q = Math.max(0.55, q - 0.1);
+      dataUrl = canvas.toDataURL('image/jpeg', q);
+    }
+    // Ưu tiên giữ chất lượng JPEG, chỉ giảm kích thước nếu ảnh còn quá nặng.
+    while (dataUrl.length > MAX_DATA_URL_LENGTH && Math.max(canvas.width, canvas.height) > 720) {
+      canvas.width = Math.max(1, Math.round(canvas.width * 0.85));
+      canvas.height = Math.max(1, Math.round(canvas.height * 0.85));
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       dataUrl = canvas.toDataURL('image/jpeg', q);
     }
     if (dataUrl.length < 100) {
       throw new Error('Ảnh quá lớn để xử lý trên thiết bị này. Hãy chọn ảnh khác.');
     }
-    if (dataUrl.length > 950_000) {
+    if (dataUrl.length > MAX_DATA_URL_LENGTH) {
       throw new Error('Ảnh vẫn quá nặng sau khi nén. Hãy chọn ảnh nhỏ hơn.');
     }
     return dataUrl;

@@ -24,12 +24,15 @@ import { Button, Field, FieldRow, IconButton, Input } from '../components/ui/for
 import { TechnicianFormModal } from '../components/settings/TechnicianFormModal';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../store/AppContext';
-import type { ExportDataPayload, Technician } from '../types/models';
+import { ensureBudget, importCost, usage, limits } from '../utils/sparkBudget';
+import { parseBackup } from '../utils/backup';
+import type { Technician } from '../types/models';
 import { PAY_TYPE_LABELS, summarizeTechnicianRules } from '../utils/commission';
 import { formatShortVND, isValidVNPhone } from '../utils/format';
 import { getFriendlyErrorMessage } from '../utils/errors';
 
 export function SettingsPage() {
+  const budget = usage();
   const {
     settings,
     services,
@@ -193,7 +196,7 @@ export function SettingsPage() {
   };
 
   const handleExport = async () => {
-    if (exporting) return;
+    if (importing || exporting || !window.confirm('File JSON chứa hồ sơ, hình ảnh và giao dịch riêng tư. Chỉ lưu trên thiết bị tin cậy. Tiếp tục?')) return;
     setExporting(true);
     try {
       const data = await exportData();
@@ -223,33 +226,31 @@ export function SettingsPage() {
       if (fileInputRef.current) fileInputRef.current.value = '';
     };
     if (!file) return;
-    const ok = window.confirm(
-      `Khôi phục từ file "${file.name}"?\n\n` +
-        'Khôi phục sẽ ghi đè dữ liệu trùng ID (khách, gói, phiếu thu, cài đặt...) bằng dữ liệu trong file. ' +
-        'Nên Sao lưu JSON bản hiện tại trước. Tiếp tục?'
-    );
-    if (!ok) {
-      resetInput();
-      return;
-    }
+    if (importing || exporting) return;
     setImporting(true);
+    let started = false;
     try {
-      const text = await file.text();
-      let parsed: ExportDataPayload;
-      try {
-        parsed = JSON.parse(text) as ExportDataPayload;
-      } catch {
-        throw new Error('File không phải định dạng JSON hợp lệ.');
-      }
-      if (!parsed || typeof parsed !== 'object' || !parsed.settings || !Array.isArray(parsed.customers)) {
-        throw new Error('File không đúng cấu trúc sao lưu của Amies Spa (thiếu settings/customers).');
-      }
+      if (file.size >= 800 * 1024 ** 2 && !window.confirm(
+        'File từ 800 MiB trở lên, gần mức lưu trữ miễn phí 1 GiB. Chỉ tiếp tục khi đã kiểm tra đủ dung lượng trên Firestore. Tiếp tục đọc file?'
+      )) return;
+      const parsed = parseBackup(await file.text());
+      const cost = importCost(parsed);
+      ensureBudget(cost);
+      if (!window.confirm(
+        'Nhập gộp ' + parsed.customers.length + ' khách, ' + parsed.packages.length + ' gói, ' +
+        parsed.payments.length + ' phiếu thu và ' + parsed.sessionLogs.length + ' buổi?\n' +
+        'Dung lượng file ' + (file.size / 1024 ** 2).toFixed(2) + ' MiB. Kiểm tra dung lượng trống trước khi nhập.\n' +
+        'Dự kiến ' + cost.writes + ' lượt ghi và ' + cost.deletes + ' lượt xóa.\n' +
+        'Cài đặt và bản ghi trùng ID sẽ bị ghi đè. Các mục khác được giữ nguyên. ' +
+        'Hãy sao lưu dữ liệu hiện tại trước khi tiếp tục.'
+      )) return;
+      started = true;
       await importData(parsed);
       // Cho phép form thông tin Spa nhận dữ liệu mới vừa khôi phục
       setInfoDirty(false);
       showToast('Khôi phục dữ liệu thành công', 'success');
     } catch (err) {
-      showToast(`Khôi phục thất bại: ${getFriendlyErrorMessage(err)}`, 'error');
+      showToast(`${started ? 'Có thể đã ghi một phần. Tải lại và kiểm tra trước khi nhập lại.' : 'Chưa ghi dữ liệu.'} ${getFriendlyErrorMessage(err)}`, 'error');
     } finally {
       setImporting(false);
       resetInput();
@@ -525,11 +526,18 @@ export function SettingsPage() {
           </div>
           <Badge variant="success">Firebase Cloud</Badge>
         </div>
+        <div className="rounded-xl bg-spa-cream p-3 text-xs text-spa-muted space-y-1">
+          <p className="font-semibold text-spa-plum">Ngưỡng dự phòng trên trình duyệt này</p>
+          <p>Hôm nay · Đọc {budget.reads.toLocaleString('vi-VN')}/{limits.reads.toLocaleString('vi-VN')} · Ghi {budget.writes.toLocaleString('vi-VN')}/{limits.writes.toLocaleString('vi-VN')} · Xóa {budget.deletes.toLocaleString('vi-VN')}/{limits.deletes.toLocaleString('vi-VN')}</p>
+          <p>Tháng này · Tải về khoảng {(budget.bytes / 1024 ** 3).toFixed(2)}/{limits.bytes / 1024 ** 3} GiB</p>
+          <p>Ước tính theo giờ Thái Bình Dương. Xem Firestore Usage để kiểm tra toàn dự án và dung lượng lưu trữ (miễn phí 1 GiB).</p>
+        </div>
 
         <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
           <Button
             variant="secondary"
             block
+            disabled={importing}
             loading={exporting}
             leftIcon={<Download className="w-4 h-4" />}
             onClick={handleExport}
@@ -539,6 +547,7 @@ export function SettingsPage() {
           <Button
             variant="soft"
             block
+            disabled={exporting}
             loading={importing}
             leftIcon={<Upload className="w-4 h-4" />}
             onClick={() => fileInputRef.current?.click()}

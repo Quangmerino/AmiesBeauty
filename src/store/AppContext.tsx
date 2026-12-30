@@ -1,3 +1,5 @@
+import { loadHistoryOnce } from '../utils/financeQueue';
+import { technicianIndex } from '../utils/commission';
 import {
   createContext,
   useCallback,
@@ -16,7 +18,6 @@ import {
   signInWithEmailAndPassword,
   signOut,
 } from 'firebase/auth';
-import { increment } from 'firebase/firestore';
 import type {
   AppSettings,
   Customer,
@@ -25,8 +26,6 @@ import type {
   ExpenseRecord,
   ExportDataPayload,
   PaymentRecord,
-  PaymentType,
-  ServiceCategory,
   ServiceTemplate,
   SessionLog,
   SpaAppointment,
@@ -34,11 +33,13 @@ import type {
 } from '../types/models';
 import { getFirebaseServices } from '../services/firebase/config';
 import { getRepository, hasCloudConfig } from '../services/repository';
-import type { WriteOp } from '../services/repository/types';
+import { customerWrites, packageWrites, profileChanges, quickSaleRecord, type QuickSaleInput } from '../utils/customerWrites';
+import type { BuiltInitialServiceAction } from '../utils/initialService';
 import { DEFAULT_SETTINGS } from '../services/repository/defaults';
 import { addDaysISO, generateId, todayISO } from '../utils/format';
 
 export interface CheckinInput {
+  appointment?: SpaAppointment;
   pkg: CustomerPackage;
   date: string;
   technicianName?: string;
@@ -55,18 +56,7 @@ export interface PaymentInput {
   note?: string;
 }
 
-export interface QuickSaleInput {
-  type: Exclude<PaymentType, 'package'>;
-  serviceCategory?: ServiceCategory;
-  itemName: string;
-  amount: number;
-  method: 'cash' | 'transfer';
-  paidAt: string;
-  customerId?: string;
-  customerName?: string;
-  technicianName?: string;
-  note?: string;
-}
+export type { QuickSaleInput } from '../utils/customerWrites';
 
 export type FinanceLoadScope = 'this_month' | 'last_month' | 'all';
 
@@ -103,13 +93,12 @@ interface AppContextValue {
   deleteService: (id: string) => Promise<void>;
   saveProduct: (product: SpaProduct) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
-  cleanupPublicCatalog: (
-    publishedServiceIds: string[],
-    publishedProductIds: string[]
-  ) => Promise<number>;
-  saveCustomer: (customer: Customer) => Promise<void>;
+  syncPublicCatalog: () => Promise<number>;
+  editCustomer: (initial: Customer, next: Customer) => Promise<void>;
+  saveCustomer: (customer: Customer, action?: BuiltInitialServiceAction) => Promise<void>;
   deleteCustomer: (id: string) => Promise<void>;
   listCustomerPhotos: (customerId: string) => Promise<CustomerPhoto[]>;
+  updatePhotoDetails: (customerId: string, photoId: string, fields: Pick<CustomerPhoto, 'caption' | 'tag'>) => Promise<void>;
   saveCustomerPhoto: (customerId: string, photo: CustomerPhoto) => Promise<void>;
   deleteCustomerPhoto: (customerId: string, photoId: string) => Promise<void>;
   savePackage: (
@@ -120,7 +109,7 @@ interface AppContextValue {
   deletePackage: (id: string) => Promise<void>;
   /** Đánh dấu đã nhắc hôm nay; truyền snoozeUntil để tạm ẩn tới ngày đó (không đổi ngày hẹn thật) */
   markPackageReminded: (pkgId: string, snoozeUntil?: string) => Promise<void>;
-  checkinSession: (input: CheckinInput) => Promise<{ pkg: CustomerPackage; log: SessionLog }>;
+  checkinSession: (input: CheckinInput) => Promise<{ pkg: CustomerPackage; log: SessionLog; photos: CustomerPhoto[] }>;
   /** Chỉ hoàn tác được buổi mới nhất của gói */
   undoSessionLog: (log: SessionLog) => Promise<void>;
   isLatestLogOfPackage: (log: SessionLog) => boolean;
@@ -129,8 +118,8 @@ interface AppContextValue {
   deletePayment: (payment: PaymentRecord) => Promise<void>;
   saveExpense: (expense: ExpenseRecord) => Promise<void>;
   deleteExpense: (id: string) => Promise<void>;
-  saveAppointment: (appointment: SpaAppointment) => Promise<void>;
-  deleteAppointment: (id: string) => Promise<void>;
+  saveAppointment: (appointment: SpaAppointment, previous?: SpaAppointment) => Promise<void>;
+  deleteAppointment: (appointment: SpaAppointment) => Promise<void>;
   exportData: () => Promise<ExportDataPayload>;
   importData: (payload: ExportDataPayload) => Promise<void>;
 }
@@ -200,6 +189,7 @@ function describeError(err: unknown): string {
     typeof err === 'object' && err !== null && 'code' in err
       ? String((err as { code?: unknown }).code || '')
       : '';
+  if (code.includes('resource-exhausted')) return 'Firebase báo hết tài nguyên. Kiểm tra Firestore Usage trước khi thử lại.';
   if (code.includes('permission-denied')) {
     return 'Tài khoản này không có quyền truy cập dữ liệu Spa. Hãy đăng nhập bằng email quản trị.';
   }
@@ -230,6 +220,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [appointments, setAppointments] = useState<SpaAppointment[]>([]);
   const [financeLoading, setFinanceLoading] = useState(false);
 
+  const corePaymentsFrom = useRef('');
   const loadedFinanceScopeRef = useRef<FinanceLoadScope | 'none'>('none');
   const financeInFlightRef = useRef<Promise<void> | null>(null);
   const loadedCustomersRef = useRef<Set<string>>(new Set());
@@ -274,7 +265,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     deletedIdsRef.current.clear();
   }, []);
 
-  const loadCore = useCallback(async () => {
+  const loadCore = useCallback(async (initialSettings?: AppSettings) => {
     const thisMonthStart = monthStartISO(0);
     const [
       nextSettings,
@@ -285,12 +276,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       nextAppointments,
       monthPayments,
     ] = await Promise.all([
-      repo.getSettings(),
+      initialSettings ?? repo.getSettings(),
       repo.listServices(),
-      repo.listProducts().catch(() => [] as SpaProduct[]),
+      repo.listProducts(),
       repo.listCustomers(),
       repo.listPackages(),
-      repo.listAppointments().catch(() => [] as SpaAppointment[]),
+      repo.listAppointments(),
       repo.listPayments({ sinceDate: thisMonthStart }),
     ]);
 
@@ -300,6 +291,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCustomers(nextCustomers);
     setPackages(nextPackages);
     setAppointments(nextAppointments);
+    corePaymentsFrom.current = thisMonthStart;
     setPayments(sortPayments(monthPayments));
     setSessionLogs([]);
     setExpenses([]);
@@ -313,8 +305,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const runInitialLoad = useCallback(async () => {
     setLoadError(null);
     try {
-      await repo.init();
-      await loadCore();
+      await loadCore(await repo.init());
     } catch (err) {
       setLoadError(describeError(err));
     }
@@ -322,12 +313,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const loadFinanceHistory = useCallback(
     async (scope: FinanceLoadScope) => {
-      if (SCOPE_RANK[loadedFinanceScopeRef.current] >= SCOPE_RANK[scope]) return;
-      if (financeInFlightRef.current) {
-        await financeInFlightRef.current;
-        if (SCOPE_RANK[loadedFinanceScopeRef.current] >= SCOPE_RANK[scope]) return;
-      }
-      const task = (async () => {
+      return loadHistoryOnce(financeInFlightRef, () =>
+        SCOPE_RANK[loadedFinanceScopeRef.current] >= SCOPE_RANK[scope], async () => {
         setFinanceLoading(true);
         try {
           const sinceDate =
@@ -338,7 +325,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 : undefined;
 
           const [nextPayments, nextExpenses, nextLogs] = await Promise.all([
-            repo.listPayments(sinceDate ? { sinceDate } : undefined),
+            sinceDate && sinceDate === corePaymentsFrom.current
+              ? [] : repo.listPayments(sinceDate ? { sinceDate } : undefined),
             repo.listExpenses(sinceDate),
             repo.listSessionLogs(sinceDate ? { sinceDate } : undefined),
           ]);
@@ -350,11 +338,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           loadedFinanceScopeRef.current = scope;
         } finally {
           setFinanceLoading(false);
-          financeInFlightRef.current = null;
         }
-      })();
-      financeInFlightRef.current = task;
-      await task;
+      });
     },
     [repo]
   );
@@ -439,20 +424,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setIsAuthenticated(false);
   }, [hasCloud, resetState]);
 
-  /** Chỉ cập nhật đúng 1 trường lastVisitDate, không ghi đè các trường khác */
-  const touchCustomerLastVisit = useCallback(
-    async (customerId: string, visitDate: string) => {
-      const cust = customersRef.current.find((c) => c.id === customerId);
-      if (!cust) return;
-      if (cust.lastVisitDate && cust.lastVisitDate >= visitDate) return;
-      await repo.patchCustomer(customerId, { lastVisitDate: visitDate });
-      setCustomers((prev) =>
-        prev.map((c) => (c.id === customerId ? { ...c, lastVisitDate: visitDate } : c))
-      );
-    },
-    [repo]
-  );
-
   const saveSettings = useCallback(
     async (nextOrUpdater: AppSettings | ((prev: AppSettings) => AppSettings)) => {
       const next =
@@ -500,15 +471,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [repo]
   );
 
+  const editCustomer = useCallback(async (initial: Customer, next: Customer) => {
+    const changes = profileChanges(initial, next);
+    if (!Object.keys(changes).length) return;
+    await repo.patchCustomer(initial.id, changes);
+    setCustomers(prev => sortCustomers(prev.map(c => c.id === initial.id ? { ...c, ...changes } : c)));
+  }, [repo]);
+
   const saveCustomer = useCallback(
-    async (customer: Customer) => {
+    async (customer: Customer, action?: BuiltInitialServiceAction) => {
       // Giữ lại các trường hệ thống (VD: lastVisitDate) nếu form không truyền vào
       const existing = customersRef.current.find((c) => c.id === customer.id);
       const merged: Customer = existing
         ? { ...existing, ...customer, lastVisitDate: customer.lastVisitDate ?? existing.lastVisitDate }
         : customer;
-      await repo.saveCustomer(merged);
-      const { skinPhotos: _photos, ...light } = merged;
+      const { ops, light, createdPayment, createdLog } = customerWrites(merged, action, settingsRef.current.technicians);
+      // Hình ảnh và giao dịch đầu tiên cùng thành công hoặc cùng thất bại.
+      await repo.writeAll(ops);
+      const pkg = action?.pkg;
+      if (pkg) setPackages(prev => [pkg, ...prev]);
+      if (createdPayment) setPayments(prev => sortPayments([createdPayment, ...prev]));
+      if (createdLog) setSessionLogs(prev => sortLogs([createdLog, ...prev]));
       const nextCustomers = sortCustomers([
         ...customersRef.current.filter((c) => c.id !== customer.id),
         light,
@@ -521,7 +504,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const deleteCustomer = useCallback(
     async (id: string) => {
-      await repo.deleteCustomer(id);
+      const detached = await repo.deleteCustomer(id);
       setCustomers((prev) => prev.filter((c) => c.id !== id));
       setPackages((prev) => prev.filter((p) => p.customerId !== id));
       setSessionLogs((prev) => prev.filter((l) => l.customerId !== id));
@@ -530,7 +513,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       );
       setAppointments((prev) =>
         prev.map((a) =>
-          a.customerId === id ? { ...a, customerId: undefined, packageId: undefined } : a
+          a.customerId === id || detached.has(a.id) ? { ...a, customerId: undefined, packageId: undefined, checkinLogId: undefined } : a
         )
       );
     },
@@ -554,58 +537,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [repo]
   );
 
+  const syncVisit = useCallback((id: string, date?: string) => {
+    if (!date) return;
+    setCustomers(prev => prev.map(c =>
+      c.id === id && (!c.lastVisitDate || c.lastVisitDate < date) ? { ...c, lastVisitDate: date } : c
+    ));
+  }, []);
+
   const savePackage = useCallback(
     async (
       pkg: CustomerPackage,
       initialPayment?: Omit<PaymentInput, 'pkg'>,
       initialSession?: { technicianName?: string; skinStatusNote?: string }
     ) => {
-      const ops: WriteOp[] = [{ type: 'set', path: ['packages', pkg.id], data: pkg }];
-      let createdPayment: PaymentRecord | null = null;
-      let createdLog: SessionLog | null = null;
-
-      if (initialPayment && initialPayment.amount > 0) {
-        const customer = customersRef.current.find((c) => c.id === pkg.customerId);
-        createdPayment = {
-          id: generateId('pay'),
-          packageId: pkg.id,
-          customerId: pkg.customerId,
-          customerName: customer?.fullName,
-          type: 'package',
-          itemName: pkg.serviceName,
-          amount: Math.min(initialPayment.amount, pkg.totalPrice),
-          method: initialPayment.method,
-          paidAt: initialPayment.paidAt,
-          note: initialPayment.note || 'Thanh toán khi mở gói',
-        };
-        ops.push({ type: 'set', path: ['payments', createdPayment.id], data: createdPayment });
-      }
-
-      if (initialSession && pkg.usedSessions > 0) {
-        const techName = initialSession.technicianName?.trim() || undefined;
-        const matchedTech = techName
-          ? (settings.technicians || []).find((t) => t.name.trim() === techName)
-          : undefined;
-        createdLog = {
-          id: generateId('log'),
-          packageId: pkg.id,
-          customerId: pkg.customerId,
-          sessionNumber: 1,
-          date: pkg.purchasedAt,
-          technicianId: matchedTech?.id,
-          technicianName: techName,
-          skinStatusNote:
-            initialSession.skinStatusNote?.trim() || 'Thực hiện buổi đầu tiên khi mở gói.',
-          nextSuggestedDate: pkg.nextDueDate,
-          createdAt: new Date().toISOString(),
-        };
-        ops.push({ type: 'set', path: ['sessionLogs', createdLog.id], data: createdLog });
-      }
-
-      // Tất cả cùng thành công hoặc cùng thất bại → không còn gói "mồ côi" khi lỗi giữa chừng
-      await repo.writeAll(ops);
-      if (createdLog || createdPayment) {
-        await touchCustomerLastVisit(pkg.customerId, pkg.purchasedAt).catch(() => undefined);
+      const customer = customersRef.current.find(c => c.id === pkg.customerId);
+      const { ops, createdPayment, createdLog } = packageWrites(
+        pkg, customer?.fullName, settings.technicians, initialPayment, initialSession
+      );
+      if (packagesRef.current.some(p => p.id === pkg.id)) {
+        await repo.savePackage(pkg);
+      } else {
+        const visit = await repo.writeForCustomer(
+          pkg.customerId, ops, createdLog || createdPayment ? pkg.purchasedAt : undefined
+        );
+        syncVisit(pkg.customerId, visit);
       }
 
       setPackages((prev) => {
@@ -621,12 +576,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSessionLogs((prev) => sortLogs([created, ...prev]));
       }
     },
-    [repo, touchCustomerLastVisit, settings.technicians]
+    [repo, syncVisit, settings.technicians]
   );
 
   const deletePackage = useCallback(
     async (id: string) => {
-      await repo.deletePackage(id);
+      const detached = await repo.deletePackage(id);
+      setAppointments(prev => prev.map(a => a.packageId === id || detached.has(a.id)
+        ? { ...a, packageId: undefined, checkinLogId: undefined } : a));
       setPackages((prev) => prev.filter((p) => p.id !== id));
       setSessionLogs((prev) => prev.filter((l) => l.packageId !== id));
       setPayments((prev) =>
@@ -651,8 +608,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const checkinSession = useCallback(
-    async (input: CheckinInput): Promise<{ pkg: CustomerPackage; log: SessionLog }> => {
-      const current = packagesRef.current.find((p) => p.id === input.pkg.id) || input.pkg;
+    async (input: CheckinInput): Promise<{ pkg: CustomerPackage; log: SessionLog; photos: CustomerPhoto[] }> => {
+      const current = input.pkg;
       if (current.usedSessions >= current.totalSessions) {
         throw new Error('Gói này đã dùng hết số buổi.');
       }
@@ -662,19 +619,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ? undefined
         : input.nextSuggestedDate || addDaysISO(input.date, current.cycleDays);
 
-      const updatedPkg: CustomerPackage = {
-        ...current,
-        usedSessions: nextUsed,
-        nextDueDate: computedNextDate,
-        lastRemindedAt: undefined,
-        snoozedUntil: undefined,
-        status: isDone ? 'completed' : current.status === 'paused' ? 'active' : current.status,
-      };
-
       const techName = input.technicianName?.trim() || undefined;
-      const matchedTech = techName
-        ? (settings.technicians || []).find((t) => t.name.trim() === techName)
-        : undefined;
+      const matchedTech = techName ? technicianIndex(settings.technicians).get(techName.toLowerCase()) : undefined;
       const log: SessionLog = {
         id: generateId('log'),
         packageId: current.id,
@@ -688,21 +634,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         createdAt: new Date().toISOString(),
       };
 
-      const ops: WriteOp[] = [
-        {
-          type: 'update',
-          path: ['packages', current.id],
-          data: {
-            usedSessions: increment(1),
-            nextDueDate: computedNextDate ?? null,
-            lastRemindedAt: null,
-            snoozedUntil: null,
-            status: updatedPkg.status,
-          },
-        },
-        { type: 'set', path: ['sessionLogs', log.id], data: log },
-      ];
-
+      const photos: CustomerPhoto[] = [];
       for (const p of input.photos || []) {
         const photo: CustomerPhoto = {
           id: generateId('photo'),
@@ -712,20 +644,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
           tag: p.tag || 'progress',
           caption: p.caption || `Buổi #${nextUsed} - ${current.serviceName}`,
         };
-        ops.push({
-          type: 'set',
-          path: ['customers', current.customerId, 'photos', photo.id],
-          data: photo,
-        });
+        photos.push(photo);
       }
 
-      await repo.writeAll(ops);
-      await touchCustomerLastVisit(current.customerId, input.date).catch(() => undefined);
+      const { pkg: updatedPkg, linked, lastVisit } = await repo.checkin(current, log, photos, input.appointment);
+      if (linked) {
+        setAppointments(prev => sortAppointments(prev.map(a => a.id === linked.id ? linked : a)));
+      }
+      syncVisit(current.customerId, lastVisit);
       setPackages((prev) => prev.map((p) => (p.id === updatedPkg.id ? updatedPkg : p)));
       setSessionLogs((prev) => sortLogs([log, ...prev]));
-      return { pkg: updatedPkg, log };
+      return { pkg: updatedPkg, log, photos };
     },
-    [repo, touchCustomerLastVisit, settings.technicians]
+    [repo, syncVisit, settings.technicians]
   );
 
   const isLatestLogOfPackage = useCallback((log: SessionLog) => {
@@ -740,67 +671,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const undoSessionLog = useCallback(
     async (log: SessionLog) => {
-      // Lấy danh sách buổi trực tiếp từ máy chủ để tính đúng (không phụ thuộc dữ liệu đã tải)
-      const serverLogs = await repo.countSessionLogs(log.packageId);
-      const isLatest = !serverLogs.some(
-        (l) =>
-          l.id !== log.id &&
-          (l.sessionNumber > log.sessionNumber ||
-            (l.sessionNumber === log.sessionNumber && l.createdAt > log.createdAt))
-      );
-      if (!isLatest) {
-        throw new Error('Chỉ hoàn tác được buổi mới nhất của gói này.');
-      }
-
-      const remainingLogs = serverLogs
-        .filter((l) => l.id !== log.id)
-        .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-
-      const photos = await repo.listCustomerPhotos(log.customerId).catch(() => []);
-      const linkedPhotos = photos.filter((p) => p.sessionLogId === log.id);
-
-      const ops: WriteOp[] = [
-        { type: 'delete', path: ['sessionLogs', log.id] },
-        ...linkedPhotos.map(
-          (p): WriteOp => ({
-            type: 'delete',
-            path: ['customers', log.customerId, 'photos', p.id],
-          })
-        ),
-      ];
-
-      const targetPkg = packagesRef.current.find((p) => p.id === log.packageId);
-      let updatedPkg: CustomerPackage | null = null;
-      if (targetPkg) {
-        const nextUsed = remainingLogs.length;
-        const latestLog = remainingLogs[0];
-        const isDone = nextUsed >= targetPkg.totalSessions;
-        const nextDueDate = isDone
-          ? undefined
-          : latestLog?.nextSuggestedDate ||
-            (latestLog ? addDaysISO(latestLog.date, targetPkg.cycleDays) : todayISO());
-        updatedPkg = {
-          ...targetPkg,
-          usedSessions: nextUsed,
-          status: targetPkg.status === 'paused' ? 'paused' : isDone ? 'completed' : 'active',
-          nextDueDate,
-        };
-        ops.push({
-          type: 'update',
-          path: ['packages', targetPkg.id],
-          data: {
-            usedSessions: nextUsed,
-            status: updatedPkg.status,
-            nextDueDate: nextDueDate ?? null,
-          },
-        });
-      }
-
-      await repo.writeAll(ops);
+      const { pkg, unlinked } = await repo.undoCheckin(log);
       deletedIdsRef.current.add(log.id);
-      if (updatedPkg) {
-        const next = updatedPkg;
-        setPackages((prev) => prev.map((p) => (p.id === next.id ? next : p)));
+      setPackages(prev => prev.map(p => p.id === pkg.id ? pkg : p));
+      if (unlinked.length) {
+        setAppointments(prev => prev.map(a => unlinked.find(item => item.id === a.id) ?? a));
       }
       setSessionLogs((prev) => prev.filter((l) => l.id !== log.id));
     },
@@ -809,18 +684,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const recordPayment = useCallback(
     async (input: PaymentInput): Promise<CustomerPackage> => {
-      const current = packagesRef.current.find((p) => p.id === input.pkg.id) || input.pkg;
-      const debt = Math.max(0, current.totalPrice - current.paidAmount);
-      const amount = Math.round(Number(input.amount) || 0);
-      if (amount <= 0) throw new Error('Số tiền thu phải lớn hơn 0.');
-      if (debt <= 0) throw new Error('Gói này đã thanh toán đủ.');
-      // Phiếu thu chỉ ghi đúng phần thực nhận (không vượt quá số nợ)
-      const actual = Math.min(amount, debt);
-
-      const updatedPkg: CustomerPackage = {
-        ...current,
-        paidAmount: current.paidAmount + actual,
-      };
+      // So sánh với số dư mà người dùng vừa xác nhận trên màn hình.
+      const current = input.pkg;
       const customer = customersRef.current.find((c) => c.id === current.customerId);
       const record: PaymentRecord = {
         id: generateId('pay'),
@@ -829,20 +694,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         customerName: customer?.fullName,
         type: 'package',
         itemName: current.serviceName,
-        amount: actual,
+        amount: input.amount,
         method: input.method,
         paidAt: input.paidAt,
         note: input.note?.trim() || undefined,
       };
 
-      await repo.writeAll([
-        {
-          type: 'update',
-          path: ['packages', current.id],
-          data: { paidAmount: increment(actual) },
-        },
-        { type: 'set', path: ['payments', record.id], data: record },
-      ]);
+      const updatedPkg = await repo.collectPayment(current, record);
       setPackages((prev) => prev.map((p) => (p.id === updatedPkg.id ? updatedPkg : p)));
       setPayments((prev) => sortPayments([record, ...prev]));
       return updatedPkg;
@@ -852,59 +710,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const recordQuickSale = useCallback(
     async (input: QuickSaleInput): Promise<PaymentRecord> => {
-      const amount = Math.round(Number(input.amount) || 0);
-      if (amount <= 0) throw new Error('Số tiền phải lớn hơn 0.');
-      const techName = input.technicianName?.trim() || undefined;
-      const matchedTech = techName
-        ? (settings.technicians || []).find((t) => t.name.trim() === techName)
-        : undefined;
-      const record: PaymentRecord = {
-        id: generateId('pay'),
-        type: input.type,
-        ...(input.type === 'single_service' && input.serviceCategory
-          ? { serviceCategory: input.serviceCategory }
-          : {}),
-        itemName: input.itemName.trim(),
-        amount,
-        method: input.method,
-        paidAt: input.paidAt,
-        customerId: input.customerId || undefined,
-        customerName: input.customerName?.trim() || undefined,
-        technicianId: matchedTech?.id,
-        technicianName: techName,
-        note: input.note?.trim() || undefined,
-      };
-      await repo.savePayment(record);
-      if (input.customerId) {
-        await touchCustomerLastVisit(input.customerId, input.paidAt).catch(() => undefined);
-      }
-      setPayments((prev) => sortPayments([record, ...prev]));
+      const record = quickSaleRecord(input, settings.technicians);
+      const visit = await repo.saveQuickSale(record);
+      if (record.customerId) syncVisit(record.customerId, visit);
+      setPayments(prev => sortPayments([record, ...prev.filter(p => p.id !== record.id)]));
       return record;
     },
-    [repo, touchCustomerLastVisit, settings.technicians]
+    [repo, syncVisit, settings.technicians]
   );
 
   const deletePayment = useCallback(
     async (payment: PaymentRecord) => {
-      const ops: WriteOp[] = [{ type: 'delete', path: ['payments', payment.id] }];
-      const targetPkg =
-        payment.packageId && !payment.orphaned
-          ? packagesRef.current.find((p) => p.id === payment.packageId)
-          : undefined;
-      let updatedPkg: CustomerPackage | null = null;
-      if (targetPkg) {
-        updatedPkg = {
-          ...targetPkg,
-          paidAmount: Math.max(0, targetPkg.paidAmount - payment.amount),
-        };
-        ops.push({
-          type: 'update',
-          path: ['packages', targetPkg.id],
-          data: { paidAmount: updatedPkg.paidAmount },
-        });
-      }
-      // Xóa phiếu + cập nhật công nợ trong cùng 1 lần ghi
-      await repo.writeAll(ops);
+      const updatedPkg = await repo.deletePayment(payment);
       deletedIdsRef.current.add(payment.id);
       if (updatedPkg) {
         const next = updatedPkg;
@@ -936,8 +753,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const saveAppointment = useCallback(
-    async (value: SpaAppointment) => {
-      await repo.saveAppointment(value);
+    async (value: SpaAppointment, previous?: SpaAppointment) => {
+      await repo.saveAppointment(value, previous);
       setAppointments((prev) =>
         sortAppointments([...prev.filter((a) => a.id !== value.id), value])
       );
@@ -946,8 +763,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const deleteAppointment = useCallback(
-    async (id: string) => {
-      await repo.deleteAppointment(id);
+    async (appointment: SpaAppointment) => {
+      const { id } = appointment;
+      await repo.deleteAppointment(appointment);
       setAppointments((prev) => prev.filter((a) => a.id !== id));
     },
     [repo]
@@ -955,24 +773,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const exportData = useCallback(() => repo.exportAll(), [repo]);
 
-  const cleanupPublicCatalog = useCallback(
-    (publishedServiceIds: string[], publishedProductIds: string[]) =>
-      repo.cleanupPublicCatalog(publishedServiceIds, publishedProductIds),
-    [repo]
+  const syncPublicCatalog = useCallback(
+    () => repo.syncPublicCatalog(settings, services, products),
+    [repo, settings, services, products]
   );
 
   const importData = useCallback(
     async (payload: ExportDataPayload) => {
       await repo.importAll(payload);
-      // Đồng bộ lại danh mục công khai theo trạng thái "Hiện web" trong file khôi phục và dọn mục thừa
-      const svcs = payload.services ?? [];
-      const prods = payload.products ?? [];
-      for (const s of svcs) await repo.saveService(s);
-      for (const p of prods) await repo.saveProduct(p);
-      await repo.cleanupPublicCatalog(
-        svcs.filter((s) => s.isPublished).map((s) => s.id),
-        prods.filter((p) => p.isPublished).map((p) => p.id)
-      );
       await loadCore();
     },
     [repo, loadCore]
@@ -1008,10 +816,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         deleteService,
         saveProduct,
         deleteProduct,
-        cleanupPublicCatalog,
+        syncPublicCatalog,
+        editCustomer,
         saveCustomer,
         deleteCustomer,
         listCustomerPhotos,
+        updatePhotoDetails: (id, photoId, fields) => repo.updatePhotoDetails(id, photoId, fields),
         saveCustomerPhoto,
         deleteCustomerPhoto,
         savePackage,

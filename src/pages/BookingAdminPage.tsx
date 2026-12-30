@@ -1,3 +1,4 @@
+import { useClockMinutes } from '../utils/useClockMinutes';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -43,7 +44,7 @@ import {
   triggerIphoneAlarm,
   type IphoneAlarmPayload,
 } from '../services/alarmService';
-import { openZaloWithReminder } from '../services/zaloService';
+import { zaloFeedback, openZaloWithReminder } from '../services/zaloService';
 import {
   buildAppointmentAlarmTitle,
   formatDateVN,
@@ -53,27 +54,15 @@ import {
   normalizePhone,
   normalizeVietnamese,
 } from '../utils/format';
+import { matchPackage, isUsablePackage } from '../utils/appointmentPackage';
+import { appointmentEnd, conflictFinder, isOverdueAppointment } from '../utils/appointmentTime';
 import { getFriendlyErrorMessage } from '../utils/errors';
 import type { CustomerPackage, SpaAppointment } from '../types/models';
 
 const STANDARD_DURATIONS = [30, 60, 90, 120];
 
-function timeToMinutes(t: string): number {
-  const [h, m] = (t || '00:00').split(':').map(Number);
-  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
-}
-
 function sortByDateTime(a: SpaAppointment, b: SpaAppointment): number {
   return `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`);
-}
-
-function isUsablePackage(p: CustomerPackage): boolean {
-  return p.kind !== 'debt' && p.status === 'active' && p.totalSessions - p.usedSessions > 0;
-}
-
-function nowMinutes(): number {
-  const d = new Date();
-  return d.getHours() * 60 + d.getMinutes();
 }
 
 export function BookingAdminPage() {
@@ -119,14 +108,7 @@ export function BookingAdminPage() {
   const [showAlarmGuide, setShowAlarmGuide] = useState(false);
 
   // Đồng hồ phút để nhận biết lịch "Quá giờ" và cập nhật trạng thái nút Báo thức
-  const [clockMinutes, setClockMinutes] = useState(nowMinutes);
-  useEffect(() => {
-    const timer = window.setInterval(() => setClockMinutes(nowMinutes()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  useEffect(() => {
-    setClockMinutes(nowMinutes());
-  }, [today]);
+  const clockMinutes = useClockMinutes(today);
 
   const activeTechs = (settings.technicians || []).filter((t) => t.active);
 
@@ -149,14 +131,14 @@ export function BookingAdminPage() {
 
     if (preCustId) {
       const cust = customers.find((c) => c.id === preCustId);
-      setCustomerId(preCustId);
+      setCustomerId(cust?.id || '');
       setCustomerName(cust?.fullName || '');
       setCustomerPhone(cust?.phone || '');
-      const matchedPkg =
-        (prePkgId && packages.find((p) => p.id === prePkgId)) ||
-        packages.find((p) => p.customerId === preCustId && isUsablePackage(p));
+      const { pkg: matchedPkg } = matchPackage({
+        customerId: cust?.id, packageId: prePkgId || undefined,
+      }, customers, packages);
       setPackageId(matchedPkg ? matchedPkg.id : '');
-      setServiceName(matchedPkg ? matchedPkg.serviceName : services[0]?.name || '');
+      setServiceName(matchedPkg?.serviceName || '');
     } else {
       setCustomerId('');
       setPackageId('');
@@ -171,37 +153,13 @@ export function BookingAdminPage() {
   }, [searchParams, customers, packages, services]);
 
   /** L16: lịch còn "planned" nhưng đã qua giờ kết thúc */
-  const isOverdue = (a: SpaAppointment): boolean => {
-    if (a.status !== 'planned') return false;
-    if (a.date < today) return true;
-    if (a.date > today) return false;
-    return clockMinutes > timeToMinutes(a.time) + (a.durationMinutes || 60);
-  };
+  const isOverdue = (a: SpaAppointment) => isOverdueAppointment(a, today, clockMinutes);
 
-  // L17: cảnh báo trùng giờ theo khoảng thời gian (có thời lượng)
-  const conflictingAppts = useMemo(() => {
-    if (!date || !time) return [];
-    const start = timeToMinutes(time);
-    const end = start + (duration || 60);
-    const myTech = technicianName.trim();
-    return appointments.filter((a) => {
-      if (a.status !== 'planned' || a.date !== date || a.id === editing?.id) return false;
-      const s = timeToMinutes(a.time);
-      const e = s + (a.durationMinutes || 60);
-      if (!(start < e && s < end)) return false;
-      const otherTech = (a.technicianName || '').trim();
-      if (myTech && otherTech) return myTech === otherTech;
-      return true;
-    });
-  }, [appointments, date, time, duration, technicianName, editing?.id]);
-
-  const busyTimes = useMemo(
-    () =>
-      appointments
-        .filter((a) => a.status === 'planned' && a.date === date && a.id !== editing?.id)
-        .map((a) => a.time),
-    [appointments, date, editing?.id]
+  const findConflicts = useMemo(
+    () => conflictFinder(appointments, date, duration || 60, technicianName, editing?.id),
+    [appointments, date, duration, technicianName, editing?.id]
   );
+  const conflictingAppts = findConflicts(time);
 
   // L18: luôn có khách đang chọn trong danh sách; tìm không dấu + SĐT chuẩn hóa
   const customerOptions = useMemo(() => {
@@ -234,7 +192,7 @@ export function BookingAdminPage() {
     const planned = appointments.filter((a) => a.status === 'planned');
     const overdueList = planned.filter(isOverdue).sort(sortByDateTime);
     const activePlanned = planned.filter((a) => !isOverdue(a));
-    const todayList = activePlanned.filter((a) => a.date === today).sort(sortByDateTime);
+    const todayList = activePlanned.filter((a) => a.date <= today).sort(sortByDateTime);
     const upcomingList = activePlanned.filter((a) => a.date > today).sort(sortByDateTime);
     const pastList = appointments
       .filter((a) => a.status !== 'planned')
@@ -298,13 +256,23 @@ export function BookingAdminPage() {
     if (found) {
       setCustomerName(found.fullName);
       setCustomerPhone(found.phone);
-      const firstPkg = packages.find((p) => p.customerId === id && isUsablePackage(p));
-      if (firstPkg) {
-        setPackageId(firstPkg.id);
-        setServiceName(firstPkg.serviceName);
+      const { pkg } = matchPackage({ customerId: id }, customers, packages);
+      if (pkg) {
+        setPackageId(pkg.id);
+        setServiceName(pkg.serviceName);
+      } else {
+        setServiceName('');
       }
+    } else {
+      setCustomerName('');
+      setCustomerPhone('');
+      setServiceName('');
     }
   };
+
+  const matchWarning = showForm && !editing?.checkinLogId
+    ? matchPackage({ customerId, customerPhone, packageId, serviceName }, customers, packages).warning
+    : undefined;
 
   const handlePickPackage = (id: string) => {
     setPackageId(id);
@@ -330,6 +298,9 @@ export function BookingAdminPage() {
     }
     if (customerPhone.trim() && !isValidVNPhone(customerPhone)) {
       return fail('Số điện thoại chưa hợp lệ (10 số, bắt đầu bằng 0).');
+    }
+    if (packageId && !editing?.checkinLogId && !customerActivePackages.some(p => p.id === packageId && isUsablePackage(p))) {
+      return fail('Vui lòng chọn lại gói hoặc bỏ liên kết gói.');
     }
     if (!date) return fail('Vui lòng chọn ngày hẹn.');
     if (!time) return fail('Vui lòng chọn giờ khách đến.');
@@ -359,7 +330,7 @@ export function BookingAdminPage() {
         createdAt: editing?.createdAt || now,
         updatedAt: now,
       };
-      await saveAppointment(appt);
+      await saveAppointment(appt, editing ?? undefined);
       showToast(editing ? 'Đã cập nhật lịch hẹn thành công' : 'Đã tạo lịch hẹn thành công');
       setShowForm(false);
       if (!editing) setJustSavedAppt(appt);
@@ -436,36 +407,6 @@ export function BookingAdminPage() {
     }
   };
 
-  /** L14: tìm đúng gói để check-in khi hoàn thành lịch */
-  const findPackageForAppointment = (
-    a: SpaAppointment
-  ): { pkg: CustomerPackage | null; ambiguous: boolean } => {
-    if (a.packageId) {
-      const exact = packages.find((p) => p.id === a.packageId);
-      if (exact && isUsablePackage(exact)) return { pkg: exact, ambiguous: false };
-    }
-
-    let custId = a.customerId;
-    if (!custId && a.customerPhone) {
-      const phone = normalizePhone(a.customerPhone);
-      const samePhone = phone ? customers.filter((c) => normalizePhone(c.phone) === phone) : [];
-      if (samePhone.length === 1) custId = samePhone[0].id;
-    }
-    if (!custId) return { pkg: null, ambiguous: false };
-
-    const candidates = packages.filter((p) => p.customerId === custId && isUsablePackage(p));
-    if (candidates.length === 0) return { pkg: null, ambiguous: false };
-
-    const svc = normalizeVietnamese(a.serviceName || '');
-    if (svc) {
-      const sameService = candidates.filter((p) => normalizeVietnamese(p.serviceName) === svc);
-      if (sameService.length === 1) return { pkg: sameService[0], ambiguous: false };
-      if (sameService.length > 1) return { pkg: null, ambiguous: true };
-    }
-    if (candidates.length === 1) return { pkg: candidates[0], ambiguous: false };
-    return { pkg: null, ambiguous: true };
-  };
-
   const runAction = async (id: string, fn: () => Promise<void>) => {
     if (actionBusyId) return;
     setActionBusyId(id);
@@ -485,7 +426,7 @@ export function BookingAdminPage() {
         status: 'completed',
         updatedAt: new Date().toISOString(),
       };
-      await saveAppointment(completed);
+      await saveAppointment(completed, a);
 
       // L15: đã trừ buổi trước đó → không mở check-in lần nữa
       if (a.checkinLogId) {
@@ -493,16 +434,12 @@ export function BookingAdminPage() {
         return;
       }
 
-      const { pkg, ambiguous } = findPackageForAppointment(a);
+      const { pkg, warning } = matchPackage(a, customers, packages);
       if (pkg) {
         showToast('Đã hoàn thành lịch hẹn — xác nhận check-in trừ buổi');
         setCheckinCtx({ pkg, appt: completed });
-      } else if (ambiguous) {
-        showToast('Đã hoàn thành lịch hẹn');
-        showToast(
-          'Khách có nhiều gói — vui lòng check-in thủ công trong hồ sơ khách nếu cần trừ buổi.',
-          'info'
-        );
+      } else if (warning) {
+        showToast('Đã hoàn thành, chưa trừ buổi. ' + warning, 'info');
       } else {
         showToast('Đã đánh dấu hoàn thành lịch hẹn');
       }
@@ -511,7 +448,7 @@ export function BookingAdminPage() {
   const handleCancel = (a: SpaAppointment) => {
     if (!window.confirm(`Hủy lịch hẹn "${a.title}" ngày ${formatDateVN(a.date)}?`)) return;
     runAction(a.id, async () => {
-      await saveAppointment({ ...a, status: 'cancelled', updatedAt: new Date().toISOString() });
+      await saveAppointment({ ...a, status: 'cancelled', updatedAt: new Date().toISOString() }, a);
       showToast('Đã hủy lịch hẹn', 'info');
     });
   };
@@ -526,7 +463,7 @@ export function BookingAdminPage() {
       return;
     }
     runAction(a.id, async () => {
-      await saveAppointment({ ...a, status: 'planned', updatedAt: new Date().toISOString() });
+      await saveAppointment({ ...a, status: 'planned', updatedAt: new Date().toISOString() }, a);
       showToast('Đã mở lại lịch hẹn');
     });
   };
@@ -534,7 +471,7 @@ export function BookingAdminPage() {
   const handleDelete = (a: SpaAppointment) => {
     if (!window.confirm(`Xóa lịch hẹn "${a.title}" ngày ${formatDateVN(a.date)}?`)) return;
     runAction(a.id, async () => {
-      await deleteAppointment(a.id);
+      await deleteAppointment(a);
       showToast('Đã xóa lịch hẹn', 'info');
     });
   };
@@ -552,7 +489,7 @@ export function BookingAdminPage() {
         timeSlot: a.time,
       });
       showToast(
-        copied ? 'Đã copy tin nhắn xác nhận & mở Zalo' : 'Đã mở Zalo (chưa copy được tin nhắn)',
+        zaloFeedback(copied),
         copied ? 'success' : 'info'
       );
     } catch (err) {
@@ -691,7 +628,9 @@ export function BookingAdminPage() {
                 variant="outline"
                 leftIcon={<Phone className="w-4 h-4 text-emerald-600" />}
                 onClick={() => {
-                  window.location.href = `tel:${a.customerPhone}`;
+                  const phone = normalizePhone(a.customerPhone || '');
+                  if (!phone) return showToast('Khách chưa có số điện thoại.', 'info');
+                  window.location.href = `tel:${phone}`;
                 }}
               >
                 Gọi
@@ -878,6 +817,7 @@ export function BookingAdminPage() {
               <Select
                 aria-label="Khách hàng"
                 value={customerId}
+                disabled={Boolean(editing?.checkinLogId)}
                 onChange={(e) => handlePickCustomer(e.target.value)}
               >
                 <option value="">-- Khách mới / Nhập tay --</option>
@@ -890,14 +830,23 @@ export function BookingAdminPage() {
             </div>
           )}
 
-          {customerActivePackages.length > 0 && (
+          {matchWarning && (
+            <p role="status" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
+              {matchWarning}
+            </p>
+          )}
+          {(customerActivePackages.length > 0 || packageId) && (
             <Field label="Gắn gói liệu trình đang chạy" htmlFor={`${fieldId}-pkg`}>
               <Select
                 id={`${fieldId}-pkg`}
                 value={packageId}
+                disabled={Boolean(editing?.checkinLogId)}
                 onChange={(e) => handlePickPackage(e.target.value)}
               >
                 <option value="">-- Dịch vụ lẻ / Không gắn gói --</option>
+                {packageId && !customerActivePackages.some(p => p.id === packageId) && (
+                  <option value={packageId} disabled>Gói không còn khả dụng</option>
+                )}
                 {customerActivePackages.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.serviceName} (Còn {Math.max(0, p.totalSessions - p.usedSessions)}/
@@ -937,7 +886,10 @@ export function BookingAdminPage() {
                 id={`${fieldId}-service`}
                 list="amies-appt-services"
                 value={serviceName}
-                onChange={(e) => setServiceName(e.target.value)}
+                onChange={(e) => {
+                  setServiceName(e.target.value);
+                  if (!editing?.checkinLogId && packageId) setPackageId('');
+                }}
                 placeholder="VD: Làm móng..."
               />
               <datalist id="amies-appt-services">
@@ -988,7 +940,7 @@ export function BookingAdminPage() {
             value={time}
             onChange={setTime}
             date={date}
-            busyTimes={busyTimes}
+            isBusy={slot => findConflicts(slot).length > 0}
           />
 
           <Field label="Thời lượng">
@@ -1011,7 +963,7 @@ export function BookingAdminPage() {
                   {conflictingAppts
                     .map(
                       (c) =>
-                        `${c.time}–${c.durationMinutes || 60}′ (${c.customerName || c.title}${
+                        `${c.date !== date ? formatDateVN(c.date) + " " : ""}${c.time}–${appointmentEnd(c)} (${c.customerName || c.title}${
                           c.technicianName ? `, ${c.technicianName}` : ''
                         })`
                     )
@@ -1204,25 +1156,9 @@ export function BookingAdminPage() {
         pkg={checkinCtx?.pkg ?? null}
         technicians={settings.technicians}
         onConfirm={async (input) => {
-          const ctx = checkinCtx;
-          const { log } = await checkinSession(input);
+          if (!checkinCtx) throw new Error('Vui lòng mở lại lịch hẹn.');
+          await checkinSession({ ...input, appointment: checkinCtx.appt });
           showToast('Đã check-in trừ 1 buổi từ lịch hẹn');
-          // L15: lưu checkinLogId để không trừ 2 lần khi Mở lại → Hoàn thành
-          if (ctx) {
-            try {
-              await saveAppointment({
-                ...ctx.appt,
-                status: 'completed',
-                checkinLogId: log.id,
-                updatedAt: new Date().toISOString(),
-              });
-            } catch (err) {
-              showToast(
-                `Đã trừ buổi nhưng chưa lưu được liên kết vào lịch hẹn: ${getFriendlyErrorMessage(err)}`,
-                'error'
-              );
-            }
-          }
         }}
       />
     </MobileShell>

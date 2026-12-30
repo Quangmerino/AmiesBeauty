@@ -27,7 +27,7 @@ export function getFriendlyErrorMessage(err: unknown): string {
     return 'Mất kết nối mạng. Vui lòng kiểm tra Wi-Fi/4G và thử lại.';
   }
   if (code.includes('resource-exhausted')) {
-    return 'Hệ thống Firebase tạm thời vượt giới hạn lượt truy cập hôm nay.';
+    return 'Firebase báo hết tài nguyên. Hãy kiểm tra Firestore Usage trước khi thử lại.';
   }
   if (code.includes('invalid-argument')) {
     return 'Dữ liệu nhập vào chưa hợp lệ. Vui lòng kiểm tra lại các trường.';

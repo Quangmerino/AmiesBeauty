@@ -30,7 +30,7 @@ import {
   normalizePhone,
   normalizeVietnamese,
 } from '../utils/format';
-import { openZaloWithDebtReminder } from '../services/zaloService';
+import { zaloFeedback, openZaloWithDebtReminder } from '../services/zaloService';
 import { getFriendlyErrorMessage } from '../utils/errors';
 
 type DebtFilter = 'all' | 'due' | 'manual' | 'package';
@@ -213,9 +213,7 @@ export function DebtsPage() {
         totalDebt: sumDebt,
         items: items.map((i) => ({ serviceName: i.pkg.serviceName, debt: i.debt })),
       });
-      if (copied) {
-        showToast('Đã copy tin nhắn đối chiếu công nợ & mở Zalo', 'success');
-      }
+      showToast(zaloFeedback(copied), copied ? 'success' : 'info');
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
     }
@@ -409,7 +407,9 @@ export function DebtsPage() {
                   disabled={!customer.phone.trim()}
                   leftIcon={<Phone className="w-4 h-4" />}
                   onClick={() => {
-                    window.location.href = `tel:${normalizePhone(customer.phone)}`;
+                    const phone = normalizePhone(customer.phone);
+                    if (!phone) return showToast('Khách chưa có số điện thoại.', 'info');
+                    window.location.href = `tel:${phone}`;
                   }}
                 >
                   Gọi khách
